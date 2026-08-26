@@ -21,9 +21,9 @@
 /*****************************************************************************/
 
 #include <system.h>
-#include <librarie\dos.h>
+#include <libraries/dos.h>
 #include <fnreq.h>
-#include <clib\ctype.h>
+#include <ctype.h>
 
 #define local
 

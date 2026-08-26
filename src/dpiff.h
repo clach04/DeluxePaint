@@ -6,7 +6,7 @@
 #ifndef DPIFF_H
 #define DPIFF_H
 
-#include "iff\ilbm.h"
+#include "iff/ilbm.h"
 
 #define BAD_FIT  -9
 
@@ -42,3 +42,5 @@ extern BOOL PutMaskBM(LONG, MaskBM *, WORD *, BYTE *, LONG);
  
 extern BOOL GetMaskBM(LONG, MaskBM *, WORD *, ResizeProc,  BYTE *,LONG );
 /*     file  maskBM  colorMap   reSize()  buffer  bufsize	*/
+
+#endif /* DPIFF_H */

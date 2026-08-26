@@ -5,9 +5,9 @@
 /*----------------------------------------------------------------------*/
 
 #include <system.h>
-#include <librarie\dosexten.h>
+#include <libraries/dosextens.h>
 #include <prism.h>
-#include <librarie\diskfont.h>
+#include <libraries/diskfont.h>
 #include <dphook.h>
 
 #define local static

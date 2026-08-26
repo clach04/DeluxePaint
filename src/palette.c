@@ -21,6 +21,8 @@ extern void	RefreshGadgets(),
 
 #define local /*TBD*/ static /**/
 
+local int DrawColorsBorder();
+
 #define MIN(a,b)   	((a) < (b) ? (a) : (b))
 #define MAX(a,b)   	((a) > (b) ? (a) : (b))
 #define ABS(a)		((a) >= 0  ? (a) : -(a))
@@ -133,6 +135,7 @@ local int sw = SDX;
 #define TY        (RSCALE + 2)
 
 
+#undef MAXINT	/* dos/dos.h defines it as 0x7FFFFFFF; palette math wants 16-bit */
 #define MAXINT 0x7fff
 #define SCLEXP 8
 /* normalize factor = 256			*/

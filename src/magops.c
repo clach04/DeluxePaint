@@ -29,7 +29,7 @@ mReadPix(x,y) SHORT x,y; { return(PReadPix(x+xorg,y+yorg)); }
 dispob(x,y) SHORT x,y; { DispBMOB(curob,x,y); }
 
 ProcHandle SplatOp() {
-    return((usePen==0)? CurPWritePix: &dispob);
+    return((usePen==0)? CurPWritePix: (ProcHandle)dispob);
     }
 
 UpdtPtBox(x,y) SHORT x,y; {  UpdtSibs(MakeBox(&bx,x,y,1,1));   }

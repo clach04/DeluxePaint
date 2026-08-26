@@ -5,11 +5,13 @@
 /*----------------------------------------------------------------------*/
 
 #include <system.h>
-#include <librarie\dosexten.h>
+#include <libraries/dosextens.h>
 #include <prism.h>
-#include <librarie\diskfont.h>
+#include <libraries/diskfont.h>
 
 #define local static
+
+local int InitFontMenu();
 extern LONG DiskfontBase;
 extern struct TmpRas tmpRas;
 extern struct AvailFonts *fontDir;

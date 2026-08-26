@@ -28,6 +28,10 @@
 #define NIL  0
 #define local static
 
+/* forward decls so the local definitions below match (vbcc) */
+local int ClipRL();
+local int Output();
+
 typedef char Boolean;
 typedef struct { int x,y; } Point;
 

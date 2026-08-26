@@ -6,7 +6,7 @@
 
 #include <system.h>
 #include <prism.h>
-#include "librarie\dos.h" /* for file io */
+#include "libraries/dos.h" /* for file io */
 #include <dpiff.h>
 #include <fnreq.h>
 

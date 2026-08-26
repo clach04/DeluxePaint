@@ -5,8 +5,8 @@
 /* By Jerry Morrison and Steve Shaw, Electronic Arts.			*/
 /* This software is in the public domain.				*/
 /*----------------------------------------------------------------------*/
-#include "iff\packer.h"
-#include "iff\ilbm.h"
+#include "iff/packer.h"
+#include "iff/ilbm.h"
 
 
 /* ---------- GetCMAP ------------------------------------------------*/

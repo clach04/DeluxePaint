@@ -14,6 +14,9 @@ extern BOOL erasing;
 
 #define local static 
 
+local int StartVBlank();
+local int StopVBlank();
+
 
 /* cycling frame rates */
 #define OnePerTick    	16384

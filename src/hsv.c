@@ -20,7 +20,7 @@
 	Creation Date:	8/6/85						*/	
 /*----------------------------------------------------------------------*/
 
-#include <exec\types.h>
+#include <exec/types.h>
 #define local static
 
 #define SCLEXP 8

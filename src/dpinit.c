@@ -6,9 +6,9 @@
 
 #include <system.h>
 #include <prism.h>
-#include <librarie\dosexten.h>
+#include <libraries/dosextens.h>
 #include <dphook.h>
-#include <workbenc\startup.h>
+#include <workbench/startup.h>
 	
 #define CLOSEWBNCH
 
@@ -130,7 +130,7 @@ extern struct BitMap brSVBM,brBM,penSVBM,penBM;
 extern BMOB curbr,curpenob;
 
 /** init default picture path **/
-extern UBYTE picpath[], *picpths[];
+extern UBYTE picpath[];
 local UBYTE *picpths[3] = {"lo-res","med-res","hi-res"};
 InitPicPath() {strcpy(picpath,picpths[curFormat]); }
 

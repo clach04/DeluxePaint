@@ -6,9 +6,9 @@
 /*	freeing.						*/
 /*--------------------------------------------------------------*/
 
-#include <exec\types.h>
-#include <exec\nodes.h>
-#include <exec\memory.h>
+#include <exec/types.h>
+#include <exec/nodes.h>
+#include <exec/memory.h>
 
 /* first 4 bytes of allocated area contain the length of the area.
 This length is the number of bytes allocated by AllocMem, ie includes

@@ -5,7 +5,7 @@
 /*----------------------------------------------------------------------*/
 
 #include "system.h"
-#include "graphics\gfx.h"
+#include "graphics/gfx.h"
 #include <prism.h>
 
 extern SHORT curpen;

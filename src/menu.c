@@ -6,14 +6,14 @@
 
 #include "system.h"
 #include "prism.h"
-#include <librarie\diskfont.h>
+#include <libraries/diskfont.h>
 
 #define fudgeFact	12 /* make this 12 for V1.1 */
 
 extern SHORT xShft,yShft,curFormat;
 extern struct RastPort *mainRP;
 extern void Undo(),TogGridSt();
-extern void DoFontMI();
+static void DoFontMI();
 extern struct Window *mainW;
 extern Box bigBox;
 extern BOOL midHandle;

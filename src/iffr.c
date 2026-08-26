@@ -5,7 +5,7 @@
 /* By Jerry Morrison and Steve Shaw, Electronic Arts.			*/
 /* This software is in the public domain.				*/
 /*----------------------------------------------------------------------*/
-#include "iff\iff.h"
+#include "iff/iff.h"
 
 /* ---------- Read -----------------------------------------------------*/
 

@@ -3,7 +3,7 @@
 /*****************************************************************************/
 
 #include <system.h>
-#include <librarie\dos.h>
+#include <libraries/dos.h>
 
 extern struct RastPort screenRP;
 

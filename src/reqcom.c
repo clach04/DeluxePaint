@@ -5,7 +5,7 @@
 /*                                                                          */
 /****************************************************************************/
 #include <system.h>
-#include <librarie\dos.h>
+#include <libraries/dos.h>
 
 #define NO 0
 #define YES 1
@@ -55,7 +55,7 @@ ReqListen(mailbox,handleEvent)
 		message = (struct IntuiMessage *)GetMsg(mailbox);
 		if (message != NULL)  { event=*message; ReplyMsg(message);  }
 		}
-#if useTimer
+#ifdef useTimer
 	    if (wakeupbit & TimerSigBit(&timermsg))  {           
 		/* Time's up, set the timer again */     
 		GetTimerMsg(&timermsg);

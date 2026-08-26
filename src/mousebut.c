@@ -4,9 +4,9 @@
 /*									*/
 /*----------------------------------------------------------------------*/
 
-#include <exec\types.h>
-#include <hardware\cia.h>
-#include <hardware\custom.h>
+#include <exec/types.h>
+#include <hardware/cia.h>
+#include <hardware/custom.h>
 
 extern struct Custom custom;
 extern struct CIA ciaa;

@@ -5,7 +5,7 @@
 /*--------------------------------------------------------------*/
 #include <system.h>
 #include <prism.h>
-#include <devices\printer.h>
+#include <devices/printer.h>
 
 extern struct RastPort tempRP;
 extern struct ViewPort *vport;

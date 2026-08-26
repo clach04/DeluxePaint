@@ -6,7 +6,7 @@
 #include <system.h>
 #include <prism.h>
 #include <pnts.h>
-#include <librarie\diskfont.h>
+#include <libraries/diskfont.h>
 
 extern struct Window *mainW;
 extern struct Menu *MainMenu;
@@ -24,6 +24,8 @@ extern void (*killMode)();
 extern BOOL fbOn;
 
 #define local static
+
+local int InvTxtXY();
 
 /* Text data (in root ) */
 extern SHORT cx,cy,cwidth;

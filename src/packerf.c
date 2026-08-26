@@ -9,7 +9,7 @@
 /*	 [-1..-127] : followed by byte to be repeated (-n)+1 times	*/
 /*	 -128       : NOOP.            					*/
 /*----------------------------------------------------------------------*/
-#include "iff\packer.h"
+#include "iff/packer.h"
 
 #define DUMP	0
 #define RUN	1

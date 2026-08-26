@@ -6,9 +6,11 @@
 
 #include <system.h>
 #include <prism.h>
-#include <librarie\dos.h>
+#include <libraries/dos.h>
 
 #define local static
+
+local int PaneDelete();
 
 extern Box mainBox;
 extern short xShft,yShft;
@@ -143,7 +145,7 @@ BOOL active = YES;
 PaneReset() { actPane = NULL; }
 PaneFakeMove() { fakeMv=YES; }
     
-CursInst() {}
+CursInst(id) CursID id; {}	/* stub; takes the cursor id its callers pass */
 
 SHORT dbgpane = NO;
 

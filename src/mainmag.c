@@ -39,7 +39,7 @@ SHORT didClearCol;
 
 /* clips a change box against the non-magnified window */
 /* this is done in backing bitmap coords */
-ClipChgBox(clip,chgbx) {
+ClipChgBox(clip,chgbx) Box *clip,*chgbx; {
     Box b; 
     b.x = magCntxt.srcPos.x; b.y = magCntxt.srcPos.y;
     b.w = magCntxt.srcBox->w; b.h = magCntxt.srcBox->h;
