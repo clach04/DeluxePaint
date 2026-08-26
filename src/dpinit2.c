@@ -38,23 +38,35 @@ SHORT MaxMiLength(mi) struct MenuItem *mi; {
     return((SHORT)(max-10));
     }
     
-InitMItems(mi,minW) struct MenuItem *mi; SHORT minW; {
-    SHORT i , y, x;
+InitMItems(mi,minW,menuLE) struct MenuItem *mi; SHORT minW,menuLE; {
+    SHORT i , y, x, maxX, shift;
+    struct MenuItem *m0 = mi;
     SHORT wid = MAX(MaxMiLength(mi) /*+widCorrect[curFormat]*/, minW );
+    SHORT maxY = screen->Height - menuHeight[curFormat] - 2*curMIH;
     y = mi->TopEdge;
-    x = mi->LeftEdge;
+    x = maxX = mi->LeftEdge;
     for ( i=0 ; mi != NULL;  ++i, mi = mi->NextItem) {
 	if ((mi->Flags&ITEMTEXT)&&(mi->Flags&CHECKIT))
 	 ((struct IntuiText *)(mi->ItemFill))->LeftEdge = checkW[curFormat];
-	mi->TopEdge = y; 
-	mi->LeftEdge = x; 
+	mi->TopEdge = y;
+	mi->LeftEdge = x;
 	mi->Width = wid;
 	if (mi->Flags&COMMSEQ) mi->Width += ComWidth();
 	mi->Height = curMIH;
 	((struct IntuiText *)(mi->ItemFill))->ITextFont = &curMIFont;
 	y += curMIH;
-	if (mi->SubItem!=NULL) InitMItems(mi->SubItem,0);
+	/* a long item list (e.g. the font menu on a system with many
+	   fonts) won't fit on a 200-line screen: wrap into columns */
+	if (y > maxY) { y = 0; x += mi->Width; if (x>maxX) maxX = x; }
+	if (mi->SubItem!=NULL) InitMItems(mi->SubItem,0,menuLE);
 	}
+    /* keep the whole item box on screen: pull it left if the last
+       column would run off the right edge (Intuition 1.3 renders
+       off-screen menus into whatever memory follows the bitplanes) */
+    shift = menuLE + maxX + wid + 8 - screen->Width;	/* +8: Intuition
+	draws the item box a little wider than mi->Width */
+    if (shift > 0)
+	for (mi = m0; mi != NULL; mi = mi->NextItem) mi->LeftEdge -= shift;
     }
 
 
@@ -69,7 +81,7 @@ InitMenu() {
 	    widCorrect[curFormat] + fudgeFact;
 	xl += mn->Width;
 	mn->Flags = MENUENABLED;
-	InitMItems(mn->FirstItem, mn->Width);
+	InitMItems(mn->FirstItem, mn->Width, mn->LeftEdge);
 	}
     }
 
