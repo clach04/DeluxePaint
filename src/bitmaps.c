@@ -73,6 +73,8 @@ UBYTE *BMAllocMask(bm) struct BitMap *bm; {
 
 FreeBitMap(bm) struct BitMap *bm; {
     SHORT i;
+    if (bm==NULL) return;	/* FreeBMOB passes NULL save.bm; reading
+				   NULL->Planes freed ROM addresses on KS1.3 */
     for (i=0; i<bm->Depth; i++)  if (bm->Planes[i] != NULL) {
 	DFree(bm->Planes[i]);
     	bm->Planes[i] = NULL;
