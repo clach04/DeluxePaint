@@ -118,7 +118,10 @@ local void InitFonts() {
 
 static struct IntuiText itInit = {0,1,JAM1,0,1,NULL,NULL,NULL};
 
-#define AllocStruct(astr) (struct astr *)AllocMem( sizeof(struct astr), MEMF_PUBLIC);
+/* MEMF_CLEAR: InitFontMenu never sets MenuItem LeftEdge/Width/Height
+   (InitMItems reads LeftEdge before laying items out), so the structs
+   must start zeroed */
+#define AllocStruct(astr) (struct astr *)AllocMem( sizeof(struct astr), MEMF_PUBLIC|MEMF_CLEAR);
 
     
 /* Build a font menu, allocating a MenuItem and IntuiText (which points 
