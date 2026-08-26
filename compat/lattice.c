@@ -50,9 +50,31 @@ char *a, *b;
     return strcmp(a, b);
 }
 
-/* Serial debug output (originally debug.lib). No-op here. */
-void KPrintF(fmt)
+/* Debug log to a file on the mounted project dir; flushed per line so
+ * the trail survives a crash. Fixed arity: K&R callers pass all args on
+ * the stack, extra ones are simply ignored by the format string. */
+static FILE *dbglog;
+
+void DbgLog(fmt, a, b, c, d, e, f)
 char *fmt;
+long a, b, c, d, e, f;
+{
+    long ds[3];		/* struct DateStamp: days, minutes, ticks (1/50s) */
+    if (dbglog == NULL)
+	dbglog = fopen("DRIVE:dpaint.log", "w");
+    if (dbglog != NULL) {
+	DateStamp(ds);
+	fprintf(dbglog, "%ld.%02ld ", ds[1], ds[2]);
+	fprintf(dbglog, fmt, a, b, c, d, e, f);
+	fflush(dbglog);
+    }
+}
+
+/* Serial debug output (originally debug.lib). No-op; route to DbgLog
+ * when debugging. */
+void KPrintF(fmt, a, b, c, d)
+char *fmt;
+long a, b, c, d;
 {
 }
 
