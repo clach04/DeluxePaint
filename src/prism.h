@@ -379,7 +379,9 @@ typedef struct {
 /*  Blitter registers							*/
 /*----------------------------------------------------------------------*/
 
-typedef struct {
+/* volatile: these are the blitter hardware registers; the writes must
+   reach the chip in program order (bltsize last, it starts the blit) */
+typedef volatile struct {
     USHORT	bltcon0,bltcon1,fwmask,lwmask;
     UBYTE	*bltptc,*bltptb,*bltpta,*bltptd;
     USHORT	bltsize;

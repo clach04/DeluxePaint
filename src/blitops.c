@@ -65,14 +65,16 @@ HLineBlt(rp,lx,y,rx,mint) struct RastPort *rp; int lx,y,rx;SHORT mint; {
     ar->bltcon0 = USEC|USED|mint;  
     ar->bltcon1 = 0;
     ar->adata = 0xffff;
-    ar->bltmdd = ar->bltmdc = dbm->BytesPerRow - bytes;
+    ar->bltmdc = dbm->BytesPerRow - bytes;
+    ar->bltmdd = dbm->BytesPerRow - bytes;
     if (curFilPat) {
 	patadr = curFilPat + (y&PATMOD);
 	for (i = 0; i< dbm->Depth; i++) {
 	    WaitBlit();
 	    ar->bdata = curFilPat?*patadr: 0xFFFF;
 	    patadr += PATHIGH;
-	    ar->bltptd = ar->bltptc = dbm->Planes[i] + offset;
+	    ar->bltptc = dbm->Planes[i] + offset;
+	    ar->bltptd = dbm->Planes[i] + offset;
 	    ar->bltsize = blsize;  /* start the blit */
 	    }
 	}
@@ -81,7 +83,8 @@ HLineBlt(rp,lx,y,rx,mint) struct RastPort *rp; int lx,y,rx;SHORT mint; {
 	for (i = 0; i< dbm->Depth; i++) {
 	    WaitBlit();
 	    ar->bdata = (apen&1)?0xffff: 0;
-	    ar->bltptd = ar->bltptc = dbm->Planes[i] + offset;
+	    ar->bltptc = dbm->Planes[i] + offset;
+	    ar->bltptd = dbm->Planes[i] + offset;
 	    ar->bltsize = blsize;  /* start the blit */
 	    apen >>= 1;
 	    }
@@ -119,7 +122,8 @@ HLineBlt(rp,lx,y,rx,mint) struct RastPort *rp; int lx,y,rx;SHORT mint; {
     ar->bltcon0 = USEC|USED|mint;  
     ar->bltcon1 = 0;
     ar->adata = 0xffff;
-    ar->bltmdd = ar->bltmdc = dbm->BytesPerRow - bytes;
+    ar->bltmdc = dbm->BytesPerRow - bytes;
+    ar->bltmdd = dbm->BytesPerRow - bytes;
     bit = 1;
     for (i = 0; i< dbm->Depth; i++) {
 	wrd = 0;
@@ -127,7 +131,8 @@ HLineBlt(rp,lx,y,rx,mint) struct RastPort *rp; int lx,y,rx;SHORT mint; {
 	if (bit&bpen) wrd |= (~pattern);
 	WaitBlit();
 	ar->bdata = wrd;
-	ar->bltptd = ar->bltptc = dbm->Planes[i] + offset;
+	ar->bltptc = dbm->Planes[i] + offset;
+	ar->bltptd = dbm->Planes[i] + offset;
 	ar->bltsize = blsize;  /* start the blit */
 	bit <<= 1;
 	}
@@ -149,7 +154,10 @@ BltABCD(a, b, c, d, bltSize, minterm)
     ar->lwmask = 0xffff; 
     ar->bltcon0 = con0;
     ar->bltcon1 = 0;
-    ar->bltmda = ar->bltmdb = ar->bltmdc = ar->bltmdd = 0;
+    ar->bltmda = 0;
+    ar->bltmdb = 0;
+    ar->bltmdc = 0;
+    ar->bltmdd = 0;
     ar->bltpta = a;
     ar->bltptb = b;
     ar->bltptc = c;

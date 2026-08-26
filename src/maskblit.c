@@ -109,7 +109,8 @@ void MaskBlit(sbm,spos,mask, dbm, dpos, copyBox, clip, minTerm,tmpmsk,planeUse,p
 	ar->bltcon0 = USEA|USED|COPYA;  
 	ar->bltcon1 = 0; 	
 	ar->bdata = 0;
-	ar->bltmda = ar->bltmdd = sbm->BytesPerRow - sBytes;
+	ar->bltmda = sbm->BytesPerRow - sBytes;
+	ar->bltmdd = sbm->BytesPerRow - sBytes;
 	ar->bltpta = mask+soffset;
 	ar->bltptd = tmpmsk+soffset;
 	ar->bltsize = (h<<6)|(sBytes>>1);  /* start the blit */
@@ -128,14 +129,17 @@ void MaskBlit(sbm,spos,mask, dbm, dpos, copyBox, clip, minTerm,tmpmsk,planeUse,p
 
     ar->fwmask =  LeftMask(sx);
     ar->lwmask = (dBytes>sBytes)? 0 : RightMask(srx);
-    ar->bltmda = ar->bltmdb = sbm->BytesPerRow - bytWidth;
-    ar->bltmdc = ar->bltmdd = dbm->BytesPerRow - bytWidth;
+    ar->bltmda = sbm->BytesPerRow - bytWidth;
+    ar->bltmdb = sbm->BytesPerRow - bytWidth;
+    ar->bltmdc = dbm->BytesPerRow - bytWidth;
+    ar->bltmdd = dbm->BytesPerRow - bytWidth;
     bit = 1;
 
     for (ns = nd = 0; nd<ddepth; nd++) {
 	WaitBlit();
 	ar->bltpta = clmask + soffset; 		 	/* a-data address */
-	ar->bltptd = ar->bltptc = dbm->Planes[nd] + doffset;	/* c-data address */
+	ar->bltptc = dbm->Planes[nd] + doffset;	/* c-data address */
+	ar->bltptd = dbm->Planes[nd] + doffset;
 	if ((bit&planeUse)&&(ns<sdepth)) {  /* use b source */
 	    ar->bltcon1 = ash; 	
 	    ar->bltcon0 = con0_use;
@@ -150,6 +154,6 @@ void MaskBlit(sbm,spos,mask, dbm, dpos, copyBox, clip, minTerm,tmpmsk,planeUse,p
 	bit <<= 1;
 	}
     WaitBlit();
-    DisownBlitter(); 
+    DisownBlitter();
     }
 

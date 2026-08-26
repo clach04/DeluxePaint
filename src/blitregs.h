@@ -1,5 +1,5 @@
 
-typedef struct {
+typedef volatile struct {
     USHORT	bltcon0,bltcon1,fwmask,lwmask;
     UBYTE	*bltptc,*bltptb,*bltpta,*bltptd;
     USHORT	bltsize;
