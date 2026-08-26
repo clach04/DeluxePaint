@@ -1,7 +1,7 @@
 /* Bitmap name = penmenu,  Amiga-BOB format.   */
 /* Width = 25, Height = 20 */ 
 
-short penmenu[40] = { 
+__chip short penmenu[40] = { 
   0x7FFF,   0xFF00, 
   0x7FFF,   0xC700, 
   0x7FE3,   0x8300, 

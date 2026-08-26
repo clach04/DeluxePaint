@@ -10,7 +10,7 @@
 #define STICKY_HOT_Y  1
 
 /* Arrow plus letters "to".  Cursor during sticky modes.*/
-UWORD stickyPointer[STICKY_HEIGHT*2+4] = {
+__chip UWORD stickyPointer[STICKY_HEIGHT*2+4] = {
   0x0000, 0x0000,	  /* position and control info*/
      0x0, 0x7C00,   0x7C00, 0xFE00,
   0x7C00, 0x8600,   0x7800, 0x8C00,
@@ -24,14 +24,14 @@ UWORD stickyPointer[STICKY_HEIGHT*2+4] = {
   0xFFFF, 0xFFFF  	  /* end markers */ 
     };
 
-UWORD diamond[5] = {
+__chip UWORD diamond[5] = {
     0x2000,		/* first plane of image */
     0x7000,
     0xf800,
     0x7000,
     0x2000 };	/* forms a diamond pointer */
 
-UWORD diamond2[5] = {
+__chip UWORD diamond2[5] = {
 		0x0800,		/* first plane of image */
 		0x3e00,
 		0xff80,

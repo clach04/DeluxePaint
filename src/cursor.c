@@ -24,7 +24,7 @@ CursDesc cursDir[] = {
     };
 
     
-static SHORT nullSprite[2] = {0};
+static __chip SHORT nullSprite[2] = {0};
 
 SHORT curCursor = DEFCURSOR; 	/* the actual cursor now showing */
 SHORT curPaintCursor = DEFCURSOR;  	/* the painting cursor */

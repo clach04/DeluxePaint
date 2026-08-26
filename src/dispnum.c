@@ -62,12 +62,12 @@ DispNum(n,x,y,ln) {
 /* Bitmap name = xarrow,  Amiga-BOB format. */
 /* Width = 11, Height = 5 */ 
 
-short xarrow[5] = {  0xFE60,  0xFF20,  0x0,  0xFF20,  0xFE60  }; 
+__chip short xarrow[5] = {  0xFE60,  0xFF20,  0x0,  0xFF20,  0xFE60  }; 
 
 /* Bitmap name = yarrow,  Amiga-BOB format. */
 /* Width = 5, Height = 10 */ 
 
-short yarrow[10] = {  0xD800,  0xD800,  0xD800,  0xD800,  0xD800, 
+__chip short yarrow[10] = {  0xD800,  0xD800,  0xD800,  0xD800,  0xD800, 
   0xD800,  0x5000,  0x0,  0x8800,  0xD800  }; 
 
 local struct Image xarrIm = {0,2,11,5,1,xarrow,1,1,NULL};

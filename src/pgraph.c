@@ -57,8 +57,8 @@ SetFPat(pattern) UWORD *pattern; { curFilPat = pattern; }
         
 /* ------------	 Current Pattern ------------------*/
 #define PATSIZE 3
-UWORD solidpat[1]={0xffff};
-UWORD checkpat[8]={0xaaaa,0x5555,0xaaaa,0x5555,0xaaaa,0x5555,0xaaaa,0x5555};
+__chip UWORD solidpat[1]={0xffff};
+__chip UWORD checkpat[8]={0xaaaa,0x5555,0xaaaa,0x5555,0xaaaa,0x5555,0xaaaa,0x5555};
 SetPattern(pattern) USHORT *pattern; {
     SetAfPt(curRP, pattern, (pattern==solidpat)? 0: PATSIZE);  
     }

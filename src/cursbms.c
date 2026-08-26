@@ -7,7 +7,7 @@
 /* Bitmap name = fill,  Amiga-Sprite format.   */
 /* Width = 13, Height = 17 */ 
 
-short fillCurs[38] = { 
+__chip short fillCurs[38] = { 
   0x0000,  0x0000,	  /* position and control info*/
    0x200,   0x0, 
   0x700,   0x200, 
@@ -34,7 +34,7 @@ short fillCurs[38] = {
 /* Bitmap name = cross,  Amiga-Sprite format.   */
 /* Width = 15, Height = 15 */ 
 
-short crossCurs[34] = { 
+__chip short crossCurs[34] = { 
   0x0000,  0x0000,	  /* position and control info*/
    0x100,   0x0, 
   0x0,   0x100, 
@@ -59,7 +59,7 @@ short crossCurs[34] = {
 /* Bitmap name = zzz,  Amiga-Sprite format.   */
 /* Width = 16, Height = 25 */ 
 
-short zzz [54] = { 
+__chip short zzz [54] = { 
   0x0000,  0x0000,	  /* position and control info*/
    0x0,   0xFE0, 
   0x740,   0x18B0, 
@@ -94,7 +94,7 @@ short zzz [54] = {
 /* Bitmap name = size,  Amiga-Sprite format.   */
 /* Width = 8, Height = 31 */ 
 
-short size[66] = { 
+__chip short size[66] = { 
   0x0000,  0x0000,	  /* position and control info*/
    0x7800,   0x7C00, 
   0x8400,   0xC600, 
@@ -136,7 +136,7 @@ short size[66] = {
 /* Bitmap name = pick,  Amiga-Sprite format.   */
 /* Width = 11, Height = 43 */ 
 
-short pick[90] = { 
+__chip short pick[90] = { 
   0x0000,  0x0000,	  /* position and control info*/
    0x0,   0x7C00, 
   0x7C00,   0xFE00, 

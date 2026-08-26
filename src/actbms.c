@@ -1,7 +1,7 @@
 /* Bitmap name = act1,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act1[11] = { 
+__chip short act1[11] = { 
   0xFFE0, 
   0xFFE0, 
   0xEFE0, 
@@ -20,7 +20,7 @@ short act1[11] = {
 /* Bitmap name = act2,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act2[11] = { 
+__chip short act2[11] = { 
   0xFFE0, 
   0xFFE0, 
   0xFFE0, 
@@ -39,7 +39,7 @@ short act2[11] = {
 /* Bitmap name = act3,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act3[11] = { 
+__chip short act3[11] = { 
   0xFFE0, 
   0xFFE0, 
   0xFF60, 
@@ -58,7 +58,7 @@ short act3[11] = {
 /* Bitmap name = act4,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act4[11] = { 
+__chip short act4[11] = { 
   0xFFE0, 
   0xFFE0, 
   0x87E0, 
@@ -77,7 +77,7 @@ short act4[11] = {
 /* Bitmap name = act5,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act5[11] = { 
+__chip short act5[11] = { 
   0xFFE0, 
   0xFFA0, 
   0xC060, 
@@ -96,7 +96,7 @@ short act5[11] = {
 /* Bitmap name = act5H,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act5H[11] = { 
+__chip short act5H[11] = { 
   0x0, 
   0x0, 
   0x3F80, 
@@ -115,7 +115,7 @@ short act5H[11] = {
 /* Bitmap name = act5F,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act5F[11] = { 
+__chip short act5F[11] = { 
   0x0, 
   0x0, 
   0x3F80, 
@@ -134,7 +134,7 @@ short act5F[11] = {
 /* Bitmap name = act6,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act6[11] = { 
+__chip short act6[11] = { 
   0xFFE0, 
   0xF1A0, 
   0xCE60, 
@@ -153,7 +153,7 @@ short act6[11] = {
 /* Bitmap name = act6H,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act6H[11] = { 
+__chip short act6H[11] = { 
   0x0, 
   0x0, 
   0xE00, 
@@ -172,7 +172,7 @@ short act6H[11] = {
 /* Bitmap name = act6F,  Amiga-BOB format.   */
 /* Width = 10, Height = 11 */ 
 
-short act6F[11] = { 
+__chip short act6F[11] = { 
   0x0, 
   0x0, 
   0xE00, 
@@ -191,7 +191,7 @@ short act6F[11] = {
 /* Bitmap name = act7,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act7[11] = { 
+__chip short act7[11] = { 
   0xFFE0, 
   0xFFA0, 
   0xFF60, 
@@ -210,7 +210,7 @@ short act7[11] = {
 /* Bitmap name = act7H,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act7H[11] = { 
+__chip short act7H[11] = { 
   0x0, 
   0x0, 
   0x0, 
@@ -229,7 +229,7 @@ short act7H[11] = {
 /* Bitmap name = act7F,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act7F[11] = { 
+__chip short act7F[11] = { 
   0x0, 
   0x0, 
   0x0, 
@@ -248,7 +248,7 @@ short act7F[11] = {
 /* Bitmap name = act8,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act8[11] = { 
+__chip short act8[11] = { 
   0xFFE0, 
   0xFBA0, 
   0xF560, 
@@ -267,7 +267,7 @@ short act8[11] = {
 /* Bitmap name = act8H,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act8H[11] = { 
+__chip short act8H[11] = { 
   0x0, 
   0x400, 
   0xA00, 
@@ -286,7 +286,7 @@ short act8H[11] = {
 /* Bitmap name = act8F,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act8F[11] = { 
+__chip short act8F[11] = { 
   0x0, 
   0x400, 
   0xE00, 
@@ -305,7 +305,7 @@ short act8F[11] = {
 /* Bitmap name = act9,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act9[11] = { 
+__chip short act9[11] = { 
   0xFFE0, 
   0xFBE0, 
   0xF5E0, 
@@ -323,7 +323,7 @@ short act9[11] = {
 /* Bitmap name = act10,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act10[11] = { 
+__chip short act10[11] = { 
   0xFFE0, 
   0xFFE0, 
   0xFD60, 
@@ -343,7 +343,7 @@ short act10[11] = {
 /* Bitmap name = act11,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act11[11] = { 
+__chip short act11[11] = { 
   0xFFE0, 
   0xFFE0, 
   0xCE60, 
@@ -362,7 +362,7 @@ short act11[11] = {
 /* Bitmap name = act12,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act12[11] = { 
+__chip short act12[11] = { 
   0xFFE0, 
   0xFFE0, 
   0xF3E0, 
@@ -381,7 +381,7 @@ short act12[11] = {
 /* Bitmap name = act13,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act13[11] = { 
+__chip short act13[11] = { 
   0xFFE0, 
   0x8020, 
   0xBBA0, 
@@ -400,7 +400,7 @@ short act13[11] = {
 /* Bitmap name = act14,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act14[11] = { 
+__chip short act14[11] = { 
   0xFFE0, 
   0xFBE0, 
   0xF5E0, 
@@ -419,7 +419,7 @@ short act14[11] = {
 /* Bitmap name = act15,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act15[11] = { 
+__chip short act15[11] = { 
   0xFFE0, 
   0xF8E0, 
   0xF760, 
@@ -438,7 +438,7 @@ short act15[11] = {
 /* Bitmap name = act16,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act16[11] = { 
+__chip short act16[11] = { 
   0xFFE0, 
   0x8020, 
   0xBFA0, 
@@ -457,7 +457,7 @@ short act16[11] = {
 /* Bitmap name = act17,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act17[11] = { 
+__chip short act17[11] = { 
   0xFFE0, 
   0xB5A0, 
   0xB4A0, 
@@ -476,7 +476,7 @@ short act17[11] = {
 /* Bitmap name = act18,  Amiga-BOB format.   */
 /* Width = 11, Height = 11 */ 
 
-short act18[11] = { 
+__chip short act18[11] = { 
   0xFFE0, 
   0xFFE0, 
   0x9660, 
