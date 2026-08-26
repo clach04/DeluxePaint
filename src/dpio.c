@@ -152,7 +152,7 @@ LoadPic() {
     OffRefrAfterOv();
     if (MakePicName(nm)) {
 	LoadPicNamed(nm);
-	Str(picname);
+	StuffSaveStr(picname);
 	}
     OnRefrAfterOv();
     PaneRefrAll();

@@ -169,13 +169,16 @@ DPInit(argc,argv) int argc; char *argv[]; {
     /* --- Test if we were called from the CLI or WORKBENCH --- */
     if (argc==0) {
 	underWBench = YES;
-	if (WBenchMsg->sm_NumArgs>0) {
-	    strcpy(picname,WBenchMsg->sm_ArgList->wa_Name);
+	/* sm_ArgList[0] is the tool itself; a double-clicked project
+	   is sm_ArgList[1], and its wa_Lock is the drawer it lives in */
+	if (WBenchMsg->sm_NumArgs>1) {
+	    CurrentDir(WBenchMsg->sm_ArgList[1].wa_Lock);
+	    strcpy(picname,WBenchMsg->sm_ArgList[1].wa_Name);
 	    loadAFile = YES;
-	    }                       
+	    }
 	}
     else { underWBench = NO; 	}
-#endif    
+#endif
     
     /* -----  See if Deluxe Video or anybody has planted hook */
 

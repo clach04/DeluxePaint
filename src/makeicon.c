@@ -213,7 +213,7 @@ static BOOL WriteIcon(drawer,name,type)
     
     if (type==PICTURE) {
 	myDiskObject.do_Gadget=projectGadget;
-	myDiskObject.do_DefaultTool=":dpaintx";
+	myDiskObject.do_DefaultTool=":dpaint";	/* our binary is "dpaint" in the volume root */
 	}
     else {
 	myDiskObject.do_Gadget=brushGadget;

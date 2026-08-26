@@ -11,7 +11,7 @@ NDK    = $(VBCC)/NDK_3.2
 # +kick13 (not +aos68k): DPaint targets Kickstart 1.x, and the default
 # aos68k runtime assumes OS 2.0+.
 CC     = $(VBCC)/bin/vc +kick13
-CFLAGS = -c -O1 -Isrc -Icompat -I$(NDK)/Include_H -dontwarn=-1
+CFLAGS = -c -O1 -DDOWB -Isrc -Icompat -I$(NDK)/Include_H -dontwarn=-1
 
 SRCS := $(wildcard src/*.c)
 OBJS := $(patsubst src/%.c,build/%.o,$(SRCS))

@@ -269,7 +269,11 @@ main(argc,argv) int argc; char *argv[]; {
     NewIMode(IM_draw);
     SetAirBRad(PMapX(24)); /* also brings in the drawing overlay*/
 #ifdef DOWB
-    if (loadAFile) LoadPic();
+    if (loadAFile) {
+	picpath[0] = 0;	/* project loads from its own drawer
+			   (CurrentDir'd in DPInit), not lo-res/ */
+	LoadPic();
+	}
 #endif
     CopyWNotice();
 	loaded = YES;
