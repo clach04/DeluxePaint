@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Send commands to a running Amiberry over its IPC socket.
+
+Usage:
+    tools/amictl DEBUG_STATUS
+    tools/amictl DISASSEMBLE 0xfc0d64 8
+    tools/amictl READ_MEM 0x4 4
+    echo -e "DEBUG_ACTIVATE\\nGET_CPU_REGS" | tools/amictl -
+
+Socket defaults to $XDG_RUNTIME_DIR/amiberry.sock (override with $AMIBERRY_SOCK).
+Extra instances use amiberry_1.sock, amiberry_2.sock, ...
+"""
+import os
+import socket
+import sys
+
+DEFAULT = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "amiberry.sock")
+SOCK = os.environ.get("AMIBERRY_SOCK", DEFAULT)
+
+
+def send(line):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(5)
+    s.connect(SOCK)
+    s.sendall(("\t".join(line.split()) + "\n").encode())
+    buf = b""
+    try:
+        while not buf.endswith(b"\n"):
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+    except socket.timeout:
+        pass
+    s.close()
+    return buf.decode(errors="replace").rstrip("\n").replace("\t", "\n")
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        print(__doc__)
+        return 1
+    lines = (l.strip() for l in sys.stdin) if args[0] == "-" else [" ".join(args)]
+    for line in lines:
+        if line:
+            print(send(line))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

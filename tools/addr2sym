@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Map runtime m68k addresses to DPaint symbols, and back, using build/dpaint.map.
+
+The map holds hunk-relative offsets; AmigaDOS relocates hunks at load time, so
+you need the CODE hunk's runtime base. Get it from segtracker in the debugger
+console, or have the program log the address of a known symbol and subtract
+that symbol's offset (see --base-from).
+
+    tools/addr2sym --base 0x21000 0x0002a748     # address -> symbol
+    tools/addr2sym --base 0x21000 -s _DoMenu     # symbol -> address
+    tools/addr2sym --base-from _DbgLog=0x2d748   # derive the base, then either
+
+Without --base, addresses are treated as hunk-relative offsets.
+"""
+import argparse
+import re
+import sys
+
+MAP = "build/dpaint.map"
+SYM_RE = re.compile(r"^\s+0x([0-9a-fA-F]{8})\s+(\S+?):\s+(\w+)")
+FILE_RE = re.compile(r"^\s+([0-9a-fA-F]{8}) - ([0-9a-fA-F]{8})\s+(\S+)\((\w+)\)")
+SECT_RE = re.compile(r"^\s+([0-9a-fA-F]{8})\s+(\w+)\s+\(size ([0-9a-fA-F]+)\)")
+
+
+def load(path):
+    """Return (symbols, files) for the CODE hunk. Both sorted by address."""
+    syms, files, section = [], [], None
+    with open(path) as fh:
+        for line in fh:
+            if line.startswith("Symbols of "):
+                section = line[len("Symbols of "):].strip().rstrip(":")
+                continue
+            if line.startswith(("Section mapping", "Linker symbols", "Absolute symbols")):
+                section = line.split()[0]
+                continue
+            m = SECT_RE.match(line)
+            if m:
+                section = m.group(2)
+                continue
+            m = FILE_RE.match(line)
+            if m and m.group(4) == "CODE":
+                files.append((int(m.group(1), 16), int(m.group(2), 16), m.group(3)))
+                continue
+            m = SYM_RE.match(line)
+            if m and section == "CODE":
+                syms.append((int(m.group(1), 16), m.group(2), m.group(3)))
+    syms.sort()
+    files.sort()
+    return syms, files
+
+
+def source_of(files, off):
+    for start, end, name in files:
+        if start <= off < end:
+            return name
+    return "?"
+
+
+def main():
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument("addrs", nargs="*")
+    ap.add_argument("-s", "--sym", action="append", default=[])
+    ap.add_argument("-b", "--base", default="0")
+    ap.add_argument("--base-from", help="SYMBOL=RUNTIME_ADDR, derive the hunk base")
+    ap.add_argument("-m", "--map", default=MAP)
+    ap.add_argument("-h", "--help", action="store_true")
+    args = ap.parse_args()
+    if args.help:
+        print(__doc__)
+        return 0
+
+    syms, files = load(args.map)
+    by_name = {name: addr for addr, name, _ in syms}
+
+    base = int(args.base, 0)
+    if args.base_from:
+        name, _, runtime = args.base_from.partition("=")
+        if name not in by_name:
+            print(f"no such symbol: {name}", file=sys.stderr)
+            return 1
+        base = int(runtime, 0) - by_name[name]
+        print(f"CODE hunk base = 0x{base:08x}")
+
+    for name in args.sym:
+        if name not in by_name:
+            hits = [n for n in by_name if name in n]
+            print(f"{name}: not found" + (f" (did you mean {', '.join(hits[:5])}?)" if hits else ""))
+            continue
+        off = by_name[name]
+        print(f"{name}  0x{base + off:08x}  (+0x{off:x} in {source_of(files, off)})")
+
+    for a in args.addrs:
+        addr = int(a, 0)
+        off = addr - base
+        prev = None
+        for saddr, sname, kind in syms:
+            if saddr > off:
+                break
+            prev = (saddr, sname, kind)
+        if prev is None:
+            print(f"0x{addr:08x}: before the start of CODE (base 0x{base:08x}?)")
+            continue
+        saddr, sname, kind = prev
+        print(f"0x{addr:08x}  {sname}+0x{off - saddr:x}  [{kind}]  {source_of(files, off)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
