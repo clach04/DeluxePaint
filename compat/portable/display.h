@@ -228,12 +228,17 @@ void  SetPointer(struct Window *w, UWORD *sprite, WORD height,
                  WORD width, WORD xoffs, WORD yoffs);
 void  ClearPointer(struct Window *w);
 
-/* Portable only. Not Amiga names; the seam keeps them out of src/. */
+/* Portable only. Not Amiga names; the seam keeps them out of src/.
+ *
+ * These are declared here, not in display.c, because step 6a makes
+ * amiga-stubs.h include this header and hostcheck does not include
+ * windows.h. Win32 types are therefore kept out of this header: the
+ * two entry points take and return void *, and display.c casts. */
 void  PortablePump(void);
 BOOL  PortableDone(void);
 void  PortableQuit(void);
 WORD  PortableMenuPick(void);
-void  PortableInit(HINSTANCE hInstance);
-HWND  PortableHwnd(struct Window *w);
+void  PortableInit(void *hInstance);
+void *PortableHwnd(struct Window *w);
 
 #endif

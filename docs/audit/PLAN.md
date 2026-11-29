@@ -121,14 +121,42 @@ table of names to `HMODULE`.
 Done: `InitTimer`/`SetTimer`/`KillTimer` compile and a test gets a
 tick.
 
-### 6. Wire the headers
+### 6. Wire the headers (do this BEFORE steps 3-5)
 
-Edit `compat/fakeos/amiga-stubs.h` so it includes `portable/*.h`
-instead of declaring the types itself. Delete the duplicated
-declarations. This is the only edit to `compat/fakeos/`.
+Moved ahead of steps 3-5. Step 3 cannot be written cleanly without it:
+`input.c` needs `Node`, `List`, `MsgPort`, `Message` and `Process`, and
+with the stubs still declaring them the only way to compile was to
+declare a second copy inside `input.c`. Two definitions of one struct in
+one program is a latent segfault, and it fired.
+
+Edit `compat/fakeos/amiga-stubs.h` so it includes `portable/gfx.h`,
+`portable/display.h` and `portable/input.h`, and delete the duplicated
+struct declarations. This is the only edit to `compat/fakeos/`.
+
+Constraints measured while attempting this, all of which the step must
+respect:
+
+- `hostcheck` force-includes `amiga-stubs.h` into every `src/` file and
+  does NOT include `windows.h`. No portable header may name a Win32
+  type. `display.h` therefore declares `PortableInit(void *)` and
+  `PortableHwnd` returning `void *`; `display.c` casts. Done.
+- `amiga-stubs.h` uses `struct Message`, `MsgPort`, `IntuiMessage`,
+  `List` and `Node` before the end of the file, so the portable headers
+  must be included near the TOP, not appended before `host-decls.h`.
+  `Node` and `List` have no portable counterpart and stay in the stubs;
+  `portable/input.h` needs `List`, so the include order is
+  `portable/input.h` first (it forward-declares what it needs), then the
+  `List` definition, then the rest.
+- `BYTE`/`WORD` stay guarded in `exec/types.h` by `#ifndef OSAPI_H`.
+  That is the other half of the `osapi.h` fix and does not change.
 
 Done: `./tools/hostcheck.sh` still 2 failures; `gcc -c` on every
 `compat/portable/*.c` succeeds.
+
+### 6a. Steps 3-5, in the order 3, 4, 5
+
+Unchanged from the original plan, now built on one definition of each
+struct.
 
 ### 7. First link
 

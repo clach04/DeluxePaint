@@ -85,7 +85,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     MSG msg;
 
     (void)prev; (void)cmd; (void)show;
-    PortableInit(inst);
+    PortableInit((void *)inst);
     TRACE("init: inst=%p\n", (void *)inst);
 
     memset(&ns, 0, sizeof(ns));
@@ -108,10 +108,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     assert(mainW != NULL);
     TRACE("window: hwnd=%p visible=%d err=%lu\n",
           (void *)PortableHwnd(mainW),
-          IsWindowVisible(PortableHwnd(mainW)) ? 1 : 0, GetLastError());
+          IsWindowVisible((HWND)PortableHwnd(mainW)) ? 1 : 0, GetLastError());
     {
         RECT rc;
-        GetClientRect(PortableHwnd(mainW), &rc);
+        GetClientRect((HWND)PortableHwnd(mainW), &rc);
         TRACE("client: %ldx%ld\n", (long)(rc.right - rc.left),
               (long)(rc.bottom - rc.top));
     }
@@ -185,9 +185,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
     assert(ReadPixel(rp, 4, 399) == 1);     /* top border, not block */
     assert(ReadPixel(rp, 20, 2) == 0);      /* right of the block */
 
-    InvalidateRect(PortableHwnd(mainW), NULL, TRUE);
+    InvalidateRect((HWND)PortableHwnd(mainW), NULL, TRUE);
     TRACE("invalidated\n");
-    UpdateWindow(PortableHwnd(mainW));
+    UpdateWindow((HWND)PortableHwnd(mainW));
     TRACE("first present done; entering loop\n");
 
     while (GetMessage(&msg, NULL, 0, 0)) {

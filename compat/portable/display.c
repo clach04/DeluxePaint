@@ -524,15 +524,15 @@ WORD PortableMenuPick(void) {
     return v;
 }
 
-void PortableInit(HINSTANCE inst) {
-    gInst = inst;
+void PortableInit(void *hInstance) {
+    gInst = (HINSTANCE)hInstance;
     EnsureClass();
 }
 
-HWND PortableHwnd(struct Window *w) {
+void *PortableHwnd(struct Window *w) {
     struct PortableWindow *pw;
     assert(w != NULL);
     pw = w->portable;
     assert(pw != NULL);
-    return pw->hwnd;
+    return (void *)pw->hwnd;
 }
