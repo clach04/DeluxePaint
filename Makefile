@@ -65,4 +65,13 @@ map: build/dpaint.map
 clean:
 	rm -rf build dpaint
 
-.PHONY: run debug map clean
+.PHONY: run debug map clean hostcheck
+
+# Host syntax check with stub Amiga headers (compat/fakeos). No NDK needed.
+# gcc is the cross-check: it rejects K&R and implicit declarations that
+# vbcc tolerates. See docs/audit/host-stub-headers.md.
+HOSTCC      ?= gcc
+HOSTINCLUDE ?= compat/fakeos
+
+hostcheck:
+	./tools/hostcheck.sh

@@ -1,0 +1,184 @@
+# PLAN: DeluxePaint on Windows, src/ untouched
+
+Read this file first, then `CONTEXT.md`. Everything needed to start is
+here. Do not re-audit; the audit is done and referenced below.
+
+## Hard rules
+
+1. **Never edit `src/`.** Two known defects there stay as they are
+   (see "Known defects"). If a fix seems necessary, stop and ask.
+2. **ASCII only** in everything you write.
+3. **Never `git commit`, `git push`, `git add -A`, or `git add .`.**
+   List files explicitly. Commit only when asked.
+4. **Verify with commands, not claims.** After every step run the
+   checks in that step and paste the result.
+5. **Set PATH first**, every shell:
+   `export PATH="/c/compilers/strawberry-perl-5.38.2.2-64bit-portable/c/bin:$PATH"`
+6. **One step at a time.** Do not start step N+1 before step N's
+   done-criteria pass.
+
+## Context you need
+
+- Target: Windows, Win32/GDI, gcc 13.1.0 (MinGW-w64, from Strawberry
+  Perl). GDI verified working on this host: `gcc -mwindows x.c -o x.exe
+  -lgdi32 -luser32`, imports GDI32/KERNEL32/msvcrt only.
+- The program is 78 K&R C files that include `system.h`, which includes
+  the Amiga NDK. `src/` calls Amiga APIs directly and reads Amiga struct
+  fields. The port works by providing those headers and
+  implementations under `compat/`; `src/` never changes.
+- The portable layer must be **shaped like Amiga**, not like Win32:
+  `struct RastPort` keeps `BitMap*`, `FgPen`, `DrawMode`, `minterms`;
+  GDI calls happen inside `BltBitMap`, `Text`, `RectFill`.
+- Amiga model: 1 bit per pixel, one `PLANEPTR` per depth, `Rows *
+  BytesPerRow` bytes each. GDI model: DIB, 1/4/8/16/32 bpp. A 1bpp DIB
+  matches the plane layout exactly; deeper modes need a conversion or
+  N separate 1bpp DIBs. Decide at step 5, not now.
+- VDC is fixed 640x400. The code reads `screenBox` once at startup.
+
+## Done criteria that apply to every step
+
+- The step's files exist and compile with the command given.
+- `./tools/hostcheck.sh` still reports exactly 2 failures (the known
+  defects) and no new ones.
+- No file under `src/` is modified (`git status --short src/` empty).
+
+## Steps
+
+### 1. Baseline
+
+Confirm the starting state.
+
+    export PATH="/c/compilers/strawberry-perl-5.38.2.2-64bit-portable/c/bin:$PATH"
+    ./tools/hostcheck.sh
+    git status --short
+
+Done: 2 failures, both named in "Known defects". Nothing else modified.
+
+### 2. S3 display, window only
+
+Files: `compat/portable/display.h`, `compat/portable/display.c`.
+
+Implement, with Amiga names: `OpenScreen` `CloseScreen` `OpenWindow`
+`CloseWindow` `MoveWindow` `SizeWindow` `ShowTitle` `SetMenuStrip`
+`ClearMenuStrip` `OnMenu` `OffMenu` `SetPointer` `ClearPointer`.
+
+Design: one `WinMain`, one window class, one 640x400 client area. The
+screen is a 1bpp DIB section; `OpenScreen` creates it, `OpenWindow`
+creates the window and stores the DIB. `SetPointer`/`ClearPointer` are
+no-ops (v1). Menus: create a Win32 menu from the `struct Menu` /
+`struct MenuItem` trees; `SetMenuStrip` attaches it.
+
+Done: a test `main` that opens a window, fills the DIB, and blits it
+with `BitBlt` compiles and runs; the window shows the pattern and
+closes on Escape.
+
+### 3. S4 input
+
+Files: `compat/portable/input.h`, `compat/portable/input.c`.
+
+Implement: `CreatePort` `DeletePort` `FindPort` `AddPort` `RemPort`
+`GetMsg` `ReplyMsg` `Wait` `FindTask` `Forbid` `Permit`, plus
+`MouseBut` (raw CIA replacement).
+
+Design: one message port per window, fed from `WM_`-handlers into
+`struct IntuiMessage`. `Wait` blocks on a Win32 event that the handler
+pulses; `GetMsg` pops from a queue. `MouseBut` returns bit 1 for left
+button, bit 2 for right, from `GetKeyState`.
+
+Done: `PListen`'s loop compiles and a test posts a key and a mouse
+event and reads both back.
+
+### 4. S5 dos and fonts
+
+Files: `compat/portable/dos.h`, `compat/portable/dos.c`,
+`compat/portable/font.h`, `compat/portable/font.c`.
+
+Implement: `Open` `Read` `Write` `Seek` `Lock` `UnLock` `Examine`
+`ExNext` `IoErr` `DeleteFile` `Rename` `CurrentDir` `DateStamp`
+`OpenDiskFont` `CloseFont` `AvailFonts` `RemFont`.
+
+Design: `BPTR` is an `int` index into a table of `FILE*`; `Lock` is a
+`char*` path; `Examine`/`ExNext` fill `struct FileInfoBlock` from
+`FindFirstFile`. Fonts: `CreateFontIndirect`, `TextOut`,
+`GetTextExtentPoint32`. Until step 6, `TextLength` stays `len * 8`.
+
+Done: load and save a 1bpp IFF round-trips through `src/dpio.c` logic
+in a test harness.
+
+### 5. S6 exec and timer
+
+Files: `compat/portable/exec.h`, `compat/portable/exec.c`.
+
+Implement: `AllocMem` `FreeMem` `AvailMem` `CopyMem` (already in
+`mem.c`, move or wrap), `OpenDevice` `CloseDevice` `DoIO` `SendIO`
+`AddIntServer` `RemIntServer`, `OpenLibrary` `CloseLibrary`.
+
+Design: `timer.device` is a thread or `SetTimer` posting
+`WM_TIMER`; `TR_ADDREQUEST` arms it. `AddIntServer` is a no-op that
+returns FALSE (palette cycling stays cut in v1). Libraries are a
+table of names to `HMODULE`.
+
+Done: `InitTimer`/`SetTimer`/`KillTimer` compile and a test gets a
+tick.
+
+### 6. Wire the headers
+
+Edit `compat/fakeos/amiga-stubs.h` so it includes `portable/*.h`
+instead of declaring the types itself. Delete the duplicated
+declarations. This is the only edit to `compat/fakeos/`.
+
+Done: `./tools/hostcheck.sh` still 2 failures; `gcc -c` on every
+`compat/portable/*.c` succeeds.
+
+### 7. First link
+
+Add a `portable/main.c` that calls `DPInit`, `NewIMode(IM_draw)`, and
+`PListen`, and link all of `src/*.o` + `compat/portable/*.o` +
+`compat/lattice.o` with `-mwindows -lgdi32 -luser32`.
+
+Done: `dpaint.exe` builds. It may not draw yet; the criterion is that
+it links and starts.
+
+### 8. Draw loop
+
+Make `BltBitMap`, `RectFill`, `WritePixel`, `ReadPixel` real on the
+DIB, and present with one `BitBlt` per invalidate. Text stays a no-op.
+
+Done: the copyright notice from `CopyWNotice` appears (rectangles and
+pixels only), and a mouse move draws a pixel.
+
+### 9. Cuts confirmed
+
+Verify each v1 cut returns failure rather than crashing: palette
+cycling, printer, Workbench icons, requesters, overlays, beam sync.
+
+Done: a checklist in the commit message, each line marked verified.
+
+## Known defects (do not fix)
+
+| Where | Defect |
+|---|---|
+| `compat/iff/packer.h:30` vs `src/packerf.c:47` | `PackRow` declared `int()`, defined `LONG` |
+| `src/palette.c:287` | `&_TestFont` in a static initializer; C forbids |
+| `src/dpinit.c:98,315,341` | `IntuitionBase` is `long`, passed to `CloseLibrary` |
+| `src/dpinit.c:28-30` | empty-parameter redeclarations of `OpenWindow` `Intuition` `OpenScreen` |
+| `src/mousebut.c:11` | duplicate `extern volatile struct Custom custom;` |
+| 9 files, 48 sites | `__chip` (handled by `compat/fakeos/__chip.h`) |
+| `src/palette.c:149-152` | `MAXBODY` undefined anywhere (stub uses `0xffff`) |
+
+## v1 cuts (feature absent, file still compiles)
+
+Palette cycling, printer, Workbench icons, the three requesters
+(`fnreq.c`, `symreq.c`, `dosymreq.c` paths), overlays, beam sync, raw
+bitmap I/O menu.
+
+## Where things are
+
+    CONTEXT.md                        glossary
+    docs/audit/amiga-api-gaps.md      the audit, classes A-F
+    docs/audit/host-stub-headers.md   hostcheck recipe, defect list
+    docs/audit/portable-v1-plan.md    seams, cuts, open questions
+    compat/fakeos/                    stub NDK headers (hostcheck)
+    compat/portable/                  the port (mem, gfx done)
+    tools/hostcheck.sh                the check
+    src/                              READ ONLY

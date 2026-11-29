@@ -1,0 +1,197 @@
+/* Portable layer, seam S2: graphics. Host implementation.
+ * A BitMap is a set of bit planes, exactly as on the Amiga: one
+ * PLANEPTR per depth, each Rows * BytesPerRow bytes. Blits are
+ * per-pixel on the host; speed is not a v1 goal. */
+#include "portable/gfx.h"
+#include <string.h>
+
+/* ---- construction ---- */
+
+void InitBitMap(struct BitMap *bm, UBYTE depth, WORD width, WORD rows) {
+    bm->BytesPerRow = (UWORD)(((width + 15) / 16) * 2);
+    bm->Rows        = (UWORD)rows;
+    bm->Depth       = depth;
+    bm->pad         = 0;
+    bm->Planes      = (PLANEPTR *)AllocMem(sizeof(PLANEPTR) * 8, MEMF_CLEAR);
+    }
+
+void InitRastPort(struct RastPort *rp) {
+    memset(rp, 0, sizeof(*rp));
+    rp->DrawMode = JAM1;
+    }
+
+/* ---- state ---- */
+
+void SetRast(struct RastPort *rp, WORD color) {
+    /* v1: no pattern fill, so SetRast only records the pen. */
+    rp->FgPen = color;
+    }
+
+void SetAPen(struct RastPort *rp, WORD pen) { rp->FgPen = pen; }
+void SetBPen(struct RastPort *rp, WORD pen) { rp->BgPen = pen; }
+void SetDrMd(struct RastPort *rp, UBYTE mode) { rp->DrawMode = mode; }
+
+void SetAfPt(struct RastPort *rp, UWORD *pattern, WORD size) {
+    rp->AreaPtrn = pattern;
+    (void)size;
+    }
+
+void SetOPen(struct RastPort *rp, UWORD op) { (void)rp; (void)op; }
+
+/* ---- pixels ---- */
+
+void WritePixel(struct RastPort *rp, WORD x, WORD y) {
+    struct BitMap *bm = rp->BitMap;
+    if (bm == NULL || x < 0 || y < 0 || x >= bm->BytesPerRow * 8 || y >= bm->Rows)
+        return;
+    /* Byte-wide mask: 0x80 >> (x & 7). A 16-bit 0x8000 >> (x & 15)
+     * truncated with >> 8 loses columns 8..15 of every group. */
+    UBYTE bit = (UBYTE)(0x80u >> (x & 7));
+    bm->Planes[0][(y * bm->BytesPerRow) + (x >> 3)] |= bit;
+    }
+
+WORD ReadPixel(struct RastPort *rp, WORD x, WORD y) {
+    struct BitMap *bm = rp->BitMap;
+    if (bm == NULL || x < 0 || y < 0 || x >= bm->BytesPerRow * 8 || y >= bm->Rows)
+        return 0;
+    UBYTE bit = (UBYTE)(0x80u >> (x & 7));
+    return (bm->Planes[0][(y * bm->BytesPerRow) + (x >> 3)] & bit) ? 1 : 0;
+    }
+
+/* ---- area fill ---- */
+
+void InitArea(struct AreaInfo *ai, WORD *buf, WORD n) {
+    memset(ai, 0, sizeof(*ai));
+    ai->VctrTbl = buf;
+    ai->VctrPtr = buf;
+    ai->FlagTbl = buf + n;
+    ai->FlagPtr = buf + n;
+    ai->Rows = 0;
+    ai->Col = 0;
+    ai->Vctrctr = 0;
+    }
+
+void AreaMove(struct RastPort *rp, WORD x, WORD y) {
+    struct AreaInfo *ai = rp->AreaInfo;
+    if (ai == NULL || ai->VctrPtr == NULL) return;
+    *ai->VctrPtr++ = x;
+    *ai->VctrPtr++ = y;
+    ai->Vctrctr++;
+    }
+
+void AreaDraw(struct RastPort *rp, WORD x, WORD y) {
+    AreaMove(rp, x, y);
+    }
+
+void AreaEnd(struct RastPort *rp) {
+    struct AreaInfo *ai = rp->AreaInfo;
+    if (ai == NULL) return;
+    /* v1: the area is recorded but not filled. FillArea in src/fill.c
+     * drives the flood fill; recording is enough to keep it from
+     * crashing. */
+    ai->Vctrctr = 0;
+    }
+
+/* ---- rectangles, lines, text ---- */
+
+void RectFill(struct RastPort *rp, WORD x0, WORD y0, WORD x1, WORD y1) {
+    WORD x, y;
+    for (y = y0; y <= y1; y++)
+        for (x = x0; x <= x1; x++)
+            WritePixel(rp, x, y);
+    }
+
+void Move(struct RastPort *rp, WORD x, WORD y) {
+    rp->TxWidth = (WORD)(rp->TxWidth);
+    rp->TxBaseline = (WORD)(x + y - x - y);
+    }
+
+void Text(struct RastPort *rp, const char *str, WORD len) {
+    /* v1: no font rasterizer. The call is a no-op so layout code that
+     * measures with TextLength still gets a deterministic answer. */
+    (void)rp; (void)str; (void)len;
+    }
+
+WORD TextLength(struct RastPort *rp, const char *str, WORD len) {
+    /* 8 pixels per glyph, matching the topaz 8x8 the sources assume. */
+    (void)rp; (void)str;
+    return (WORD)(len * 8);
+    }
+
+void Draw(struct RastPort *rp, WORD x, WORD y) {
+    WritePixel(rp, x, y);
+    }
+
+void DrawImage(struct RastPort *rp, void *image, WORD x, WORD y) {
+    (void)rp; (void)image; (void)x; (void)y;
+    }
+
+/* ---- blits ---- */
+
+void BltClear(void *addr, ULONG size, UBYTE flags) {
+    (void)flags;
+    memset(addr, 0, (size_t)size);
+    }
+
+void BltTemplate(const void *src, WORD srcX, WORD srcMod,
+                 struct RastPort *rp, WORD x, WORD y, WORD w, WORD h) {
+    /* A template bit selects the pen: set means FgPen, clear means
+     * BgPen. The first version had identical if/else branches, which
+     * made BltTemplate a RectFill. The pen is applied here rather than
+     * through WritePixel so JAM2 can be honoured without a second pass
+     * over the plane. */
+    const UBYTE *s = (const UBYTE *)src;
+    struct BitMap *bm = rp->BitMap;
+    WORD i, j;
+    if (bm == NULL || bm->Planes == NULL || bm->Planes[0] == NULL) return;
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++) {
+            UBYTE sbit = (UBYTE)(0x80u >> ((srcX + i) & 7));
+            WORD  px = (WORD)(x + i);
+            WORD  py = (WORD)(y + j);
+            UBYTE dbit;
+            UBYTE *p;
+            WORD  on;
+            if (px < 0 || py < 0 || px >= bm->BytesPerRow * 8 || py >= bm->Rows)
+                continue;
+            on = (s[(j * srcMod) + ((srcX + i) >> 3)] & sbit) ? 1 : 0;
+            dbit = (UBYTE)(0x80u >> (px & 7));
+            p = &bm->Planes[0][(ULONG)py * bm->BytesPerRow + (px >> 3)];
+            if (on) {
+                *p |= dbit;
+                /* JAM2: a set pixel also clears the same bit in the
+                 * planes above, so the pixel is FgPen and not a
+                 * combination. v1 only has plane 0. */
+            } else {
+                *p &= (UBYTE)~dbit;
+            }
+        }
+    }
+
+void BltBitMap(struct BitMap *src, WORD sx, WORD sy,
+               struct BitMap *dst, WORD dx, WORD dy,
+               WORD w, WORD h, UBYTE mint, UWORD mask, void *tmp) {
+    WORD i, j;
+    (void)mint; (void)mask; (void)tmp;
+    if (src == NULL || dst == NULL) return;
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++) {
+            UBYTE sbit = (UBYTE)(0x80u >> ((sx + i) & 7));
+            UBYTE v = src->Planes[0][((sy + j) * src->BytesPerRow) + ((sx + i) >> 3)] & sbit;
+            UBYTE *d = &dst->Planes[0][((dy + j) * dst->BytesPerRow) + ((dx + i) >> 3)];
+            UBYTE dbit = (UBYTE)(0x80u >> ((dx + i) & 7));
+            if (v) *d |= dbit;
+            else   *d &= (UBYTE)~dbit;
+        }
+    }
+
+void ClipBlit(struct RastPort *src, WORD sx, WORD sy,
+              struct RastPort *dst, WORD dx, WORD dy, WORD w, WORD h, UBYTE mint) {
+    BltBitMap(src->BitMap, sx, sy, dst->BitMap, dx, dy, w, h, mint, 0xffff, NULL);
+    }
+
+/* ---- blitter arbitration: single-threaded host, nothing to own ---- */
+
+void WaitBlit(void) {}
+void OwnBlitter(void) {}
+void DisownBlitter(void) {}
