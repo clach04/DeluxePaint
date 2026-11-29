@@ -17,14 +17,15 @@
  * Win32 button state instead.
  *
  * The Amiga structs this file needs (Node, List, MsgPort, Message,
- * Process) come from amiga-stubs.h, which after step 6a includes
- * portable/input.h. This file includes that header for its own
- * prototypes; the struct definitions arrive by the same route src/ uses,
- * so there is one definition of each. */
+ * Process) are declared in exactly one place: amiga-stubs.h defines
+ * them, and portable/input.h only forward-declares what it needs. This
+ * file includes amiga-stubs.h for those definitions, the same route
+ * src/ uses, so src/, this file and display.c all see one layout. */
 #include "portable/osapi.h"
 #include <assert.h>
 #include <string.h>
 #include <exec/types.h>
+#include <amiga-stubs.h>
 #include "portable/mem.h"
 #include "portable/input.h"
 
@@ -117,10 +118,11 @@ struct MsgPort *CreatePort(const char *name, long pri) {
     p->mp_SigTask = (void *)&gProcess;
     p->mp_MsgList = (struct List *)AllocMem(sizeof(struct List), MEMF_CLEAR);
     assert(p->mp_MsgList != NULL);
-    /* An empty Amiga list: lh_Head and lh_Tail point at each other and
-     * lh_Pred points at lh_Head. mp_MsgList is a struct List *. */
+    /* Empty Amiga list: lh_Head points at lh_Tail, and lh_Tail points
+     * back at lh_Head. Both directions use the same two members, so
+     * "empty" is one testable condition: lh_Head == &lh_Tail. */
     p->mp_MsgList->lh_Head = (struct Node *)&p->mp_MsgList->lh_Tail;
-    p->mp_MsgList->lh_Tail = NULL;
+    p->mp_MsgList->lh_Tail = (struct Node *)&p->mp_MsgList->lh_Head;
     p->mp_MsgList->lh_Pred = (struct Node *)&p->mp_MsgList->lh_Head;
 
     rec = NULL;
@@ -189,6 +191,7 @@ void AddPort(struct MsgPort *port) {
     }
     if (port->mp_MsgList->lh_Head == NULL) {
         port->mp_MsgList->lh_Head = (struct Node *)&port->mp_MsgList->lh_Tail;
+        port->mp_MsgList->lh_Tail = (struct Node *)&port->mp_MsgList->lh_Head;
         port->mp_MsgList->lh_Pred = (struct Node *)&port->mp_MsgList->lh_Head;
     }
     rec->ev = CreateEventA(NULL, TRUE, FALSE, NULL);
@@ -217,17 +220,32 @@ struct Message *GetMsg(struct MsgPort *port) {
     rec = FindRec(port);
     if (rec == NULL) return NULL;
     m = (struct Message *)port->mp_MsgList->lh_Head;
-    /* An empty Amiga list has lh_Head pointing at lh_Tail. */
-    if (m == NULL || m == (struct Message *)port->mp_MsgList->lh_Tail)
+    /* The sentinel is &lh_Head, the node the list is circular through.
+     * Empty is lh_Head == &lh_Tail, which is how CreatePort sets it;
+     * after a drain lh_Head is &lh_Head, which is also empty. Both
+     * cases mean "no message", and testing only one of them is why a
+     * drained queue looked non-empty. */
+    if (m == NULL ||
+        m == (struct Message *)&port->mp_MsgList->lh_Tail ||
+        m == (struct Message *)&port->mp_MsgList->lh_Head)
         return NULL;
     port->mp_MsgList->lh_Head = m->mn_Node.ln_Succ;
-    m->mn_Node.ln_Succ->ln_Pred = m->mn_Node.ln_Pred;
+    if (m->mn_Node.ln_Succ != NULL) {
+        m->mn_Node.ln_Succ->ln_Pred = m->mn_Node.ln_Pred;
+    } else {
+        port->mp_MsgList->lh_Head =
+            (struct Node *)&port->mp_MsgList->lh_Tail;
+        port->mp_MsgList->lh_Pred =
+            (struct Node *)&port->mp_MsgList->lh_Head;
+    }
     m->mn_Node.ln_Succ = NULL;
     m->mn_Node.ln_Pred = NULL;
     /* The signal is dropped only when the queue empties, so a burst of
      * messages does not lose the wakeup. */
     if (port->mp_MsgList->lh_Head ==
-        (struct Node *)port->mp_MsgList->lh_Tail) {
+            (struct Node *)&port->mp_MsgList->lh_Tail ||
+        port->mp_MsgList->lh_Head ==
+            (struct Node *)&port->mp_MsgList->lh_Head) {
         if (rec->ev != NULL) ResetEvent(rec->ev);
         gSigPending &= ~(1UL << port->mp_SigBit);
     }
@@ -241,11 +259,26 @@ void PutMsg(struct MsgPort *port, struct Message *msg) {
     rec = FindRec(port);
     assert(rec != NULL);
     msg->mn_ReplyPort = NULL;
-    /* Append after lh_Pred, which is the last real node. */
-    msg->mn_Node.ln_Succ = (struct Node *)port->mp_MsgList->lh_Head;
+    /* Append at the tail. The list is circular through a sentinel node
+     * that lives inside the List: the last node's ln_Succ is &lh_Head
+     * and lh_Head's ln_Pred is the last node. Empty is lh_Head ==
+     * &lh_Tail. Linking from lh_Head (as this did) made the first
+     * node's successor the new message, so the queue came out in the
+     * wrong order. */
+    msg->mn_Node.ln_Succ = (struct Node *)&port->mp_MsgList->lh_Head;
     msg->mn_Node.ln_Pred = port->mp_MsgList->lh_Pred;
-    msg->mn_Node.ln_Pred->ln_Succ = &msg->mn_Node;
+    port->mp_MsgList->lh_Pred->ln_Succ = &msg->mn_Node;
     port->mp_MsgList->lh_Pred = &msg->mn_Node;
+    /* If the list was empty, lh_Head moves off the sentinel onto the
+     * first real node. Empty is lh_Head == &lh_Tail (fresh port) or
+     * lh_Head == &lh_Head (drained, or after ReplyMsg), so both are
+     * tested: testing only the first is why a recycled port stayed
+     * empty-looking and GetMsg returned NULL. */
+    if (port->mp_MsgList->lh_Head ==
+            (struct Node *)&port->mp_MsgList->lh_Tail ||
+        port->mp_MsgList->lh_Head ==
+            (struct Node *)&port->mp_MsgList->lh_Head)
+        port->mp_MsgList->lh_Head = &msg->mn_Node;
     gSigPending |= (1UL << port->mp_SigBit);
     if (rec->ev != NULL) SetEvent(rec->ev);
 }

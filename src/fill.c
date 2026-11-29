@@ -14,7 +14,7 @@
 
 #define local static
 
-extern SHORT ReadPixel();
+extern SHORT ReadPixel(struct RastPort *, SHORT, SHORT);
 
 extern struct TmpRas tmpRas;
 extern struct RastPort *curRP, tempRP;

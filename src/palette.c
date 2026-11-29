@@ -11,13 +11,15 @@
 #include "system.h"
 
 extern struct	Window *OpenWindow();
-extern struct	IntuiMessage *GetMsg();
+/* GetMsg yields a struct Message, as the Amiga does; the IntuiMessage
+ * fields are read through the common prefix. */
+extern struct	Message *GetMsg(struct MsgPort *);
 extern SHORT	AddGadget();
 extern void	RefreshGadgets(),
 		ReplyMsg(),
 		SetRGB4(),
-		CloseWindow(),
-		SetRast();
+		CloseWindow();
+extern void	SetRast(struct RastPort *, WORD);
 
 #define local /*TBD*/ static /**/
 

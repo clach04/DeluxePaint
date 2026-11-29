@@ -8,6 +8,27 @@
 
 #include <exec/types.h>
 
+/* ---- the portable layer, included FIRST ----
+ * Seams S1-S4 are implemented under compat/portable/ and declared in
+ * portable/{mem,gfx,display,input}.h. This header used to carry a
+ * second copy of those structs, hand-shaped from the call sites; two
+ * definitions of one struct in one program is a latent segfault and it
+ * fired (S4 bring-up). The portable headers are now the only
+ * definition, so src/ and the portable .c files see one layout.
+ *
+ * Order matters. display.h includes gfx.h, and input.h forward-declares
+ * Node, List, MsgPort, Message and Process, which are defined below:
+ * input.h needs List, and List needs Node, so the portable headers come
+ * first and the exec structs second.
+ *
+ * No portable header names a Win32 type: hostcheck force-includes this
+ * file into every src/ file and does not include windows.h. display.h
+ * therefore uses void * for its two host entry points. */
+#include "portable/mem.h"
+#include "portable/gfx.h"
+#include "portable/display.h"
+#include "portable/input.h"
+
 #ifndef NULL
 #define NULL 0
 #endif
@@ -31,21 +52,13 @@
 #define TOPAZ_SIXTY 8
 #define PRD_DUMPRPORT 1
 #define AFF_DISK 0
-#define COMMSEQ 0
-#define ACTIVATE 0x0001
-#define BORDER 0x0002
-#define BACKDROP 0x0004
 
 struct Custom { UWORD pad[8]; UWORD potinp; UBYTE dummy[64]; };
 struct CIA { UBYTE ciapra; UBYTE dummy[3]; };
 
-/* ---- exec/memory.h ---- */
-#define MEMF_PUBLIC 0x0001
-#define MEMF_CHIP   0x0002
-#define MEMF_CLEAR  0x0004
-#define MEMF_ANY    0x0000
-
-typedef UBYTE *PLANEPTR;
+/* ---- exec/memory.h ----
+ * MEMF_* and AllocMem/FreeMem/AvailMem/CopyMem come from portable/mem.h,
+ * included at the top. */
 
 /* ---- exec/nodes.h ---- */
 struct Node {
@@ -56,76 +69,24 @@ struct Node {
     char        *ln_Name;
 };
 
-/* ---- graphics/rastport.h ---- */
-struct BitMap {
-    UWORD BytesPerRow;
-    UWORD Rows;
-    UBYTE Depth;
-    UBYTE pad;
-    PLANEPTR *Planes;
-};
-
-struct AreaInfo {
-    WORD   *VctrTbl;
-    WORD   *VctrPtr;
-    WORD   *FlagTbl;
-    WORD   *FlagPtr;
-    WORD    Rows;
-    WORD    Col;
-    UWORD   Vctrctr;
-};
-
-struct TmpRas {
-    void *RasPtr;
-    LONG  Size;
-};
-
-struct RastPort {
-    struct BitMap  *BitMap;
-    WORD            FgPen;
-    WORD            BgPen;
-    UBYTE           DrawMode;
-    UBYTE           pad0;
-    UWORD          *AreaPtrn;
-    struct AreaInfo *AreaInfo;
-    UWORD           AreaPtSz;
-    UWORD          *minterms;
-    WORD            TxHeight;
-    WORD            TxWidth;
-    WORD            TxBaseline;
-    WORD            AOlPen;
-    UWORD           Flags;
-    struct TmpRas  *TmpRas;
-};
-
-/* ---- graphics/gfx.h ---- */
-#define JAM1 0
-#define JAM2 1
-#define COMPLEMENT 2
-#define REPOP 0
-#define XORMODE 1
-#define ORMODE 2
-#define ANDMODE 3
-
-/* ---- graphics/view.h ---- */
-struct ColorMap {
-    UWORD Count;
-    UWORD *Table;
-    LONG  ColorMapExtra;
-};
-
-struct ViewPort {
-    struct RastPort *RPort;
-    struct ColorMap *ColorMap;
-    UWORD Modes;
-    UWORD pad;
-};
-
-/* ---- graphics/display.h ---- */
-#define HIRES 0x8000
-#define LACE  0x0004
-#define CUSTOMSCREEN 0x0008
-#define WBENCHSCREEN 0x0010
+/* ---- graphics/rastport.h, graphics/gfx.h, graphics/view.h,
+ * graphics/display.h ----
+ * PLANEPTR, BitMap, AreaInfo, TmpRas, RastPort, ColorMap, ViewPort,
+ * Layer, the draw and pen modes, MEMF_* and the display mode constants
+ * (HIRES, LACE, CUSTOMSCREEN, WBENCHSCREEN) come from portable/gfx.h
+ * and portable/display.h, included at the top.
+ *
+ * Nothing is redeclared here. The portable headers carry the real
+ * prototypes, and a prototype always wins over the K&R
+ * empty-parameter declarations src/ has of its own (fill.c:17
+ * ReadPixel, palette.c:14 GetMsg, palette.c:20 SetRast, dpinit.c:28-30
+ * OpenWindow/Intuition/OpenScreen), so gcc 13 rejects those files. That
+ * is the correct outcome: the portable prototype is the only
+ * declaration, and the empty-parameter redeclaration in src/ is the
+ * defect. It is listed in docs/audit/PLAN.md under "Known defects" and
+ * must be fixed in src/, not absorbed here. An empty-parameter
+ * declaration here instead would be rejected by every file that also
+ * includes a portable header, which is all of them. */
 
 /* ---- graphics/regions.h (Border) ---- */
 /* fnreq.c:101 takes the address of reqpts in a static initializer, so
@@ -139,48 +100,18 @@ struct Border {
     struct Border *NextBorder;
 };
 
-/* ---- intuition/intuition.h ---- */
-struct Screen {
-    UWORD LeftEdge, TopEdge, Width, Height;
-    struct ViewPort ViewPort;
-    struct Layer *BarLayer;
-    struct Window *FirstWindow;
-    UWORD MouseX, MouseY;
-    UBYTE pad[8];
-};
-
-/* Field order from the positional initializers in fnreq.c:128 and
- * symreq.c:91: NextGadget, LeftEdge, TopEdge, Width, Height, Flags,
- * Activation, GadgetType, Render, Text, MutualExclude, SpecialInfo,
- * GadgetID, IDCMP. */
-struct Gadget {
-    struct Gadget *NextGadget;
-    WORD LeftEdge, TopEdge, Width, Height;
-    UWORD Flags;
-    UWORD Activation;
-    UWORD GadgetType;
-    void *GadgetRender;
-    void *GadgetText;
-    void *MutualExclude;
-    void *SpecialInfo;
-    void *UserPointer;
-    UWORD GadgetID;
-    UWORD IDCMP;
-};
-
-/* palette.c:300 passes a pointer as the 6th element, so ImageData is
- * a pointer here (the NDK uses a packed SHORT array; the sources never
- * dereference it as storage). */
-struct Image {
-    WORD LeftEdge, TopEdge, Width, Height;
-    UWORD pad;
-    UWORD *ImageData;
-    UBYTE Depth;
-    UBYTE pad2;
-    UWORD PlanePick;
-    UWORD PlaneOnOff;
-    struct Image *NextImage;
-};
+/* ---- intuition/intuition.h ----
+ * Screen, Gadget, Image, IntuiText, MenuItem, Menu, Window, NewWindow
+ * and NewScreen come from portable/display.h, included at the top. That
+ * header carries two extra trailing fields (Screen.portable,
+ * Window.portable) which src/ never names, so the Amiga field list and
+ * its order are unchanged. The order is the one the positional
+ * initializers in src/ fix: dpinit.c:61 NewScreen, palette.c:340
+ * NewWindow, menu.c:40 IntuiText, fnreq.c:128 Gadget, symreq.c:91
+ * Gadget, palette.c:300 Image.
+ *
+ * Requester is still defined only here: the three requesters are a v1
+ * cut, so the portable layer has no seam for it yet. */
 
 struct PropInfo {
     UWORD Flags;
@@ -200,40 +131,9 @@ struct StringInfo {
     LONG   LongInt;
 };
 
-/* Field order is fixed by the positional initializers in menu.c:40
- * (ITInit, 8 elems: 2 pens, DrawMode, x, y, font, text, next), and
- * symreq.c:49 which passes a pointer as the 7th element. So the
- * text pointer is 7th and there is no separate Height field. */
-struct IntuiText {
-    UBYTE FrontPen, BackPen;
-    UBYTE DrawMode;
-    WORD  LeftEdge, TopEdge, Width;
-    void *ITextFont;
-    char  *IText;
-    struct IntuiText *NextText;
-};
-
-struct MenuItem {
-    struct MenuItem *NextItem;
-    struct Menu *NextMenu;
-    UBYTE LeftEdge, TopEdge, Width, Height;
-    UWORD Flags;
-    void *ItemFill;
-    struct IntuiText *SelectFill;
-    UBYTE *Command;
-    struct MenuItem *SubItem;
-    UWORD ItemFillWidth;
-    void *MutualExclude;
-};
-
-struct Menu {
-    struct Menu *NextMenu;
-    WORD LeftEdge, TopEdge, Width, Height;
-    UWORD Flags;
-    UBYTE *MenuName;
-    struct MenuItem *FirstItem;
-    WORD MenuFillTop;
-};
+/* IntuiText, MenuItem and Menu come from portable/display.h, included
+ * at the top; their field order is fixed there by the same positional
+ * initializers (menu.c:40, symreq.c:49). */
 
 struct Requester {
     struct Requester *OlderRequester;
@@ -247,85 +147,18 @@ struct Requester {
     UBYTE BackFill;
 };
 
-struct Window {
-    struct Window *NextWindow;
-    struct Screen *WScreen;
-    struct Layer *RPort;
-    struct MsgPort *UserPort;
-    WORD LeftEdge, TopEdge, Width, Height;
-    WORD MouseX, MouseY;
-    UWORD Flags;
-    UWORD IDCMPFlags;
-    struct Window *Parent;
-};
+/* Window, NewWindow and NewScreen come from portable/display.h,
+ * included at the top. */
 
-struct NewWindow {
-    WORD LeftEdge, TopEdge, Width, Height;
-    UBYTE DetailPen, BlockPen;
-    UWORD IDCMPFlags;
-    UWORD Flags;
-    struct Gadget *FirstGadget;
-    UBYTE Type;
-    struct Image *CheckMark;
-    UBYTE *Title;
-    struct Screen *Screen;
-    struct NewScreen *NewScreen;
-    struct TagItem *ExtNewWindow;
-};
-
-struct NewScreen {
-    WORD LeftEdge, TopEdge, Width, Height;
-    UBYTE Depth;
-    UBYTE DetailPen, BlockPen;
-    UWORD ViewModes;
-    UWORD pad;
-    UBYTE *DefaultTitle;
-    struct Gadget *DefaultGadget;
-};
-
-/* ---- intuition/intuitionbase / gadget flags ---- */
-#define GADGIMMEDIATE 0x0001
-#define RELVERIFY     0x0002
-#define GADGIMAGE     0x0004
-#define GADGHCOMP     0x0008
-#define GADGHNONE     0x0010
-#define GADGHIMAGE    0x0020
-#define GADGHREL      0x0040
-#define GADGADGET     0x0080
-#define ENDGADGET     0x0008
+/* ---- intuition/intuitionbase / gadget flags ----
+ * The flag sets portable/display.h owns (the IDCMP set, the window
+ * flags, the gadget, menu and Prop flags, the draw modes, MEMF) are not
+ * repeated here: a same-value redefinition is legal, but a second copy
+ * is how the two halves drift. Only the names display.h does not
+ * define are left. */
 #define CHECKIT       0x0010
-#define BOOLGADGET    0x0020
-#define GADGDISABLED  0x0040
-#define STRGADGET     0x0000
-#define REQGADGET     0x0000
-#define MENUUP      0x0010
-#define SELECTDOWN    0x0001
-#define SELECTUP      0x0002
-#define MENUENABLED   0x0001
-#define CHECKED       0x0002
-#define ITEMTEXT      0x0001
-#define GRELRIGHT     0x0002
-#define GRELBOTTOM    0x0004
-#define RMBTRAP       0x0001
-#ifndef REFRESHWINDOW
-#define REFRESHWINDOW 0x0080
-#endif
 #define GADGETUP      0x0002
 #define GADGETDOWN    0x0004
-#define RAWKEY        0x0001
-#define MOUSEBUTTONS  0x0002
-#define MOUSEMOVE     0x0004
-#define NEWSIZE       0x0008
-#define CHANGEWINDOW  0x0010
-#define ACTIVEWINDOW  0x0100
-#define INACTIVEWINDOW 0x0200
-#define CLOSEWINDOW   0x0400
-
-/* ---- graphics/gels.h ---- */
-struct VSprite { UWORD Flags; WORD *ctab; void *VNext; };
-
-/* ---- graphics/layers.h ---- */
-struct Layer { struct RastPort *rp; void *dummy; };
 
 /* ---- libraries/dos.h ---- */
 #define MODE_OLDFILE 1005
@@ -342,7 +175,10 @@ struct DateStamp { LONG ds_Days, ds_Minute, ds_Tick; };
 #define DOS_ERROR 100
 struct FileHandle { UBYTE *fh_End; };
 
-/* ---- exec/lists.h, nodes.h (needed before Message/TextFont) ---- */
+/* ---- exec/lists.h, nodes.h ----
+ * Node is defined above. List, MsgPort and Message are defined here and
+ * nowhere else: portable/input.h only forward-declares them, so the
+ * portable .c files and src/ share this one definition. */
 struct List { struct Node *lh_Head, *lh_Tail, *lh_Pred; UBYTE lh_Type; };
 struct MsgPort { struct Node mp_Node; UBYTE mp_Flags; UBYTE mp_SigBit; void *mp_SigTask; struct List *mp_MsgList; UBYTE *wa_Name; LONG wa_Lock; };
 struct Message { struct Node mn_Node; struct MsgPort *mn_ReplyPort; UWORD mn_Length; };
@@ -387,7 +223,9 @@ struct WBStartup { struct Message sm_Message; struct MsgPort *sm_ArgList; LONG s
 #define WBTOOL 2
 #define NO_ICON_POSITION (-1)
 
-/* ---- intuition/intuitionbase ---- */
+/* ---- intuition/intuitionbase ----
+ * IntuiMessage and Process are defined here and nowhere else;
+ * portable/input.h forward-declares both. */
 struct IntuitionBase { struct Library lib; };
 struct GfxBase { struct Library lib; };
 struct IntuiMessage { struct Message IntuiMessage; UWORD Class; UWORD Code; UWORD Qualifier; void *IAddress; WORD MouseX, MouseY; };
@@ -399,45 +237,34 @@ struct Process { struct Node pr_Node; void *pr_WindowPtr; };
 #ifndef MAXBODY
 #define MAXBODY 0xffff
 #endif
-#define NT_MSGPORT 0
+/* NT_TASK is in no header in the drop; input.c needs it for the one
+ * host Process. NT_MSGPORT is src/hook.c:20. Values are the OS 2.0
+ * ones; only equality against ln_Type is ever tested. */
+#define NT_TASK      1
+#define NT_MSGPORT   0
 #define NT_INTERRUPT 1
-#define MENUVERIFY 0x0004
-#define MENUPICK 0x0008
-#define PROPGADGET 0x0000
-#define SIMPLE_REFRESH 0x0000
-#define NOCAREREFRESH 0x0000
-#define REPORTMOUSE 0x0001
-#define WINDOWDRAG 0x0002
 #define TOPAZ_SIXTY 8
 #define PRD_DUMPRPORT 1
 #define AFF_DISK 0
-#define COMMSEQ 0
-#define ACTIVATE 0x0001
-#define BORDER 0x0002
-#define BACKDROP 0x0004
 /* ---- devices/printer.h (print.c builds its own IORequest union) ---- */
 struct IOStdReq { struct Message io_Message; UWORD io_Command; };
 struct IODRPReq { struct Node io_Node; struct MsgPort *io_Message; UWORD io_Command; void *io_RastPort; void *io_ColorMap; ULONG io_Modes; WORD io_SrcX, io_SrcY, io_SrcWidth, io_SrcHeight, io_DestCols, io_DestRows; UWORD io_Special; };
 struct IOPrtCmdReq { struct Node io_Node; struct MsgPort *io_Message; UWORD io_Command; };
 
-/* ---- remaining constants referenced by src/ ---- */
-#define ITEMENABLED 0x0001
-#define HIGHCOMP    0x0000
-#define HIGHBOX     0x0020
+/* ---- remaining constants referenced by src/ ----
+ * Only names portable/display.h does not already define are listed
+ * here. Values are the Amiga ones. */
 #define GADGHBOX    0x0050
-#define FREEHORIZ   0x0001
-#define FREEVERT    0x0002
-#define AUTOKNOB    0x0004
-#define AREAOUTLINE 0x0008
-#define BORDERLESS  0x0001
-#define MENUDOWN    0x0020
-#define MENUNULL    0x0004
 #define FPF_ROMFONT 0x0001
 #define FPF_DISKFONT 0x0002
 #define AFF_MEMORY  1
 #ifndef AFF_DISK
 #define AFF_DISK 2
 #endif
+/* winerror.h defines ERROR_OBJECT_NOT_FOUND as 0x02EE; the Amiga value
+ * is what src/ compares against IoErr(), so this is a deliberate
+ * redefinition and the warning is expected. */
+#undef ERROR_OBJECT_NOT_FOUND
 #define ERROR_OBJECT_NOT_FOUND 205
 #define COMMWIDTH   4
 #define CHECKWIDTH  4

@@ -33,6 +33,6 @@ UBYTE *ChipAlloc(size) LONG size; {
 DFree(p) UBYTE *p; {
     if (p!=NULL) {
 	p -= 4;
-	return(FreeMem(p, *((LONG *)p))); 
+	FreeMem(p, *((LONG *)p)); 
 	}
     }

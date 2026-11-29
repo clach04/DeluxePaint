@@ -67,14 +67,14 @@ int main(void) {
     fflush(stderr);
     fprintf(stderr, "t6 before wait sigbit=%u\n", (unsigned)p->mp_SigBit);
     fflush(stderr);
-    got = Wait(1UL << p->mp_SigBit);
-    fprintf(stderr, "t7 after wait got=%lu\n", (unsigned long)got);
-    fflush(stderr);
-    printf("ok  putmsg: queued\n");
-
+    /* The one message this port was created with is still queued, so the
+ * signal is still pending and Wait returns at once. A second Wait for
+ * the same message would block: Wait consumes the signal, as the Amiga
+ * does, and only PutMsg sets it again. */
     got = Wait(1UL << p->mp_SigBit);
     assert(got & (1UL << p->mp_SigBit));
-    printf("ok  wait: woke on sigbit %u\n", (unsigned)p->mp_SigBit);
+    printf("ok  putmsg: queued, woke on sigbit %u\n",
+           (unsigned)p->mp_SigBit);
 
     m = GetMsg(p);
     assert(m != NULL);
