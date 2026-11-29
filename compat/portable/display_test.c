@@ -42,8 +42,11 @@
 #define TRACE(...) do { } while (0)
 #endif
 
-/* Coarse text picture of the plane, sampled every 8th pixel. Aspect is
- * roughly square in characters: 640/8 = 80 columns, 400/8 = 50 rows. */
+/* Coarse text picture of the plane. The grid samples every 8th pixel,
+ * which steps straight over the anti-diagonal (it sits at x = 639-y,
+ * never a multiple of 8 when y is), so the grid alone is misleading.
+ * The two probe lines below sample the diagonals at their true
+ * positions and are what to read. */
 #ifdef DISPLAY_TEST_DUMP
 #define DUMP(rp) do {                                                     \
     WORD _x, _y;                                                          \
@@ -57,6 +60,16 @@
             fputc(ReadPixel((rp), _x, _y) ? '#' : '.', stderr);           \
         fputc('\n', stderr);                                              \
     }                                                                     \
+    fprintf(stderr, "probe: y  diag1(x=y)  diag2(x=639-y)\n");           \
+    for (_y = 0; _y < (rp)->BitMap->Rows; _y += 40)                       \
+        fprintf(stderr, "probe: %3u  %d  %d\n", (unsigned)_y,             \
+                ReadPixel((rp), _y, _y),                                  \
+                ReadPixel((rp), (WORD)(639 - _y), _y));                   \
+    fprintf(stderr, "probe: corners TL=%d TR=%d BL=%d BR=%d\n",          \
+            ReadPixel((rp), 0, 0), ReadPixel((rp), 639, 0),              \
+            ReadPixel((rp), 0, 399), ReadPixel((rp), 639, 399));         \
+    fprintf(stderr, "probe: top-row y=399 x=240 is %d (diag2)\n",        \
+            ReadPixel((rp), 240, 399));                                   \
     fflush(stderr);                                                       \
 } while (0)
 #else
@@ -120,11 +133,17 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show) {
      * y == x and y == H-1-x. */
     {
         WORD x, y;
+        long n1 = 0, n2 = 0, nb = 0;
         for (x = 0; x < 640; x++)
             for (y = 0; y < 400; y++)
                 if (x == y || x == (WORD)(639 - y) ||
-                    x < 2 || y < 2 || x > 637 || y > 397)
+                    x < 2 || y < 2 || x > 637 || y > 397) {
                     WritePixel(rp, x, y);
+                    if (x == y) n1++;
+                    else if (x == (WORD)(639 - y)) n2++;
+                    else nb++;
+                }
+        TRACE("draw: diag1=%ld diag2=%ld border=%ld\n", n1, n2, nb);
         /* Cross-check against the plane bytes. ReadPixel takes plane
          * coordinates, the same ones the loop above draws with, so the
          * expectations come from the same two expressions. A failure

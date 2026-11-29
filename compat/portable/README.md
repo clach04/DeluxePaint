@@ -51,15 +51,27 @@ are v1 scope cuts, listed in `docs/audit/portable-v1-plan.md`.
 - No requester. `AutoRequest`, `Request`, `InitRequester`,
   `ModifyIDCMP`, `PutDiskObject` and `GetPrefs` are not implemented;
   the three requesters stay a v1 cut.
-- The screen is an 8bpp DIB, one byte per pixel, and `PresentWindow`
-  expands plane 0 into it a scanline at a time. The Amiga BitMap stays
-  1bpp planar, so `src/` and the IFF code are unaffected. Two host
-  facts forced this: a top-down 1bpp DIB cannot be given a palette on
-  this Win32 host (`CreateDIBSection` fails with 87), and an 8bpp DIB
-  can. The palette is greyscale with pens 0 and 1 pinned black/white;
-  real colour arrives with the viewport in a later step.
+- The screen is a 24bpp DIB, bottom-up, B,G,R per pixel, and
+  `PresentWindow` expands plane 0 into it a scanline at a time. The
+  Amiga BitMap stays 1bpp planar, so `src/` and the IFF code are
+  unaffected. Palette-based paths do not work on this host and this is
+  measured, not assumed: a top-down 1bpp DIB cannot be given a palette
+  (`CreateDIBSection` fails with 87), and for an 8bpp DIB
+  `CreatePalette` succeeds but `RealizePalette` returns 0 and
+  `GetPaletteEntries` reports nothing, so the window renders with the
+  default palette and colours come out wrong. Literal RGB is immune to
+  all of it. Cost is 3x the DIB, 640*400*3 = 768000 bytes.
+- Bottom-up (positive `biHeight`) so that Amiga plane row 0, the bottom
+  row, is also DIB row 0. No flip anywhere. Two earlier versions put a
+  flip in the harness and then in the present path and both produced a
+  vertically mirrored image.
+- `w->RPort` is declared `struct Layer *` but holds a `RastPort *`,
+  because every `src/` use assigns it straight into a `RastPort*`.
+  Reads must cast. `w->RPort->rp` is a type pun: it reads the
+  `RastPort`'s first field (`BitMap`) as a `Layer *`, then the
+  `BitMap`'s first field as a `RastPort *`.
 - The window is 1bpp deep only. Multiscreen and the 32-colour modes
-  are not wired.
+  are not wired. Real colour arrives with the viewport in a later step.
 
 ## osapi.h: the one Win32 collision file
 
@@ -99,4 +111,15 @@ group, `BltTemplate` set/clear, `BltBitMap` row order.
 
 Expected display test result: black background, solid white border, a
 continuous white X corner to corner, a white 8x8 block at the bottom
-left. Escape or the close button quits.
+left. Escape or the close button quits. Verified on the host.
+
+`build/display_dump.exe` adds a text picture of the plane plus probe
+lines that sample the diagonals at their true positions. The 80x50 grid
+steps every 8th pixel and so steps over the anti-diagonal at
+`x = 639 - y`; the probe lines are the ones to read.
+
+    gcc -Wall -Wextra -DDISPLAY_TEST_TRACE -DDISPLAY_TEST_DUMP \
+        -mwindows -Icompat -Icompat/fakeos \
+        compat/portable/display_test.c compat/portable/display.c \
+        compat/portable/gfx.c compat/portable/mem.c \
+        -lgdi32 -luser32 -o build/display_dump.exe

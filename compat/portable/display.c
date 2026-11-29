@@ -17,11 +17,9 @@
 #include "portable/display.h"
 
 struct PortableScreen {
-    HBITMAP dib;     /* 8bpp, 640x400, top-down; pen index per byte */
+    HBITMAP dib;     /* 24bpp, 640x400, bottom-up; B,G,R per pixel */
     UBYTE  *bits;    /* the DIB section, allocated by GDI */
-    UBYTE  *rowbuf;  /* one scanline, plane bits expanded to bytes */
-    HPALETTE hpal;   /* pens 0..255, 0 and 1 pinned black/white */
-    LOGPALETTE *pal; /* backing store for hpal */
+    ULONG   stride;  /* bytes per DIB scanline, w * 3 padded to LONG */
     WORD    width;
     WORD    height;
 };
@@ -56,7 +54,6 @@ static void PresentWindow(struct Window *w) {
     struct BitMap *bm;
     HDC dc, mem;
     HBITMAP old;
-    HPALETTE hp;
     RECT rc;
     WORD x, y;
     assert(w != NULL);
@@ -82,13 +79,24 @@ static void PresentWindow(struct Window *w) {
     assert(rp != NULL);
     bm = rp->BitMap;
     assert(bm != NULL && bm->Planes != NULL && bm->Planes[0] != NULL);
+    /* 24bpp, no palette. Measured on this host: CreatePalette succeeds
+     * but RealizePalette returns 0 and GetPaletteEntries reports
+     * nothing, so every palette-based path renders with the default
+     * palette. Writing literal B,G,R sidesteps GDI palette state
+     * entirely. The Amiga plane stays 1bpp planar; only this expansion
+     * is 24bpp. */
     for (y = 0; y < ps->height; y++) {
         const UBYTE *src = bm->Planes[0] +
                            (ULONG)y * bm->BytesPerRow;
-        UBYTE *dst = ps->rowbuf;
-        for (x = 0; x < ps->width; x++)
-            *dst++ = (src[x >> 3] & (0x80 >> (x & 7))) ? 1 : 0;
-        memcpy(ps->bits + (ULONG)y * ps->width, ps->rowbuf, (size_t)ps->width);
+        UBYTE *dst = ps->bits + (ULONG)y * ps->stride;
+        for (x = 0; x < ps->width; x++) {
+            if (src[x >> 3] & (0x80 >> (x & 7))) {
+                dst[0] = 255; dst[1] = 255; dst[2] = 255;   /* B,G,R */
+            } else {
+                dst[0] = 0;   dst[1] = 0;   dst[2] = 0;
+            }
+            dst += 3;
+        }
     }
 
     dc = GetDC(pw->hwnd);
@@ -96,11 +104,8 @@ static void PresentWindow(struct Window *w) {
     mem = CreateCompatibleDC(dc);
     assert(mem != NULL);
     old = (HBITMAP)SelectObject(mem, ps->dib);
-    hp = SelectPalette(mem, ps->hpal, FALSE);
-    RealizePalette(mem);
     GetClientRect(pw->hwnd, &rc);
     BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
-    if (hp != NULL) SelectPalette(mem, hp, FALSE);
     SelectObject(mem, old);
     DeleteDC(mem);
     ReleaseDC(pw->hwnd, dc);
@@ -160,7 +165,6 @@ struct Screen *OpenScreen(struct NewScreen *ns) {
     BITMAPINFOHEADER bi;
     HDC dc;
     WORD w, h;
-    int i;
     void *bits = NULL;
 
     assert(ns != NULL);
@@ -179,22 +183,21 @@ struct Screen *OpenScreen(struct NewScreen *ns) {
     s->Width    = w;
     s->Height   = h;
 
-    /* 8bpp, BOTTOM-UP (positive biHeight), one byte per pixel holding a
-     * palette index. The Amiga plane is 1bpp and stays that way in
-     * memory; the expansion happens per scanline in PresentWindow. An
-     * 8bpp DIB takes a palette, which a 1bpp one does not on this host,
-     * and that is the whole reason for the conversion. Bottom-up so
-     * that plane row 0, the Amiga bottom row, is also row 0 here and no
-     * flip is needed anywhere. */
+    /* 24bpp, BOTTOM-UP (positive biHeight), B,G,R per pixel, no
+     * palette. Palette-based paths do not work on this host:
+     * CreatePalette succeeds, RealizePalette returns 0 and the window
+     * renders with the default palette, which is why the background was
+     * green and the X blue. Literal RGB is immune to all of that. The
+     * Amiga plane stays 1bpp planar in memory; only this expansion is
+     * 24bpp. Bottom-up so plane row 0, the Amiga bottom row, is also
+     * row 0 here and no flip is needed anywhere. */
     memset(&bi, 0, sizeof(bi));
     bi.biSize        = sizeof(bi);
     bi.biWidth       = w;
     bi.biHeight      = h;
     bi.biPlanes      = 1;
-    bi.biBitCount    = 8;
+    bi.biBitCount    = 24;
     bi.biCompression = BI_RGB;
-    /* 256 entries, so the palette below is the one the DIB uses. */
-    bi.biClrUsed     = 256;
     dc = GetDC(NULL);
     assert(dc != NULL);
     ps->dib = CreateDIBSection(dc, (BITMAPINFO *)&bi, DIB_RGB_COLORS,
@@ -204,30 +207,11 @@ struct Screen *OpenScreen(struct NewScreen *ns) {
     ps->bits   = (UBYTE *)bits;   /* owned by the DIB section */
     ps->width  = w;
     ps->height = h;
-    ps->rowbuf = (UBYTE *)AllocMem((ULONG)w, MEMF_CLEAR);
-    assert(ps->rowbuf != NULL);
-
-    /* Pens 0 and 1 are black and white, as on the Amiga. The rest are
-     * a greyscale ramp so a multi-plane source is at least readable
-     * before step 8 does real colour. */
-    ps->pal = (LOGPALETTE *)AllocMem(sizeof(LOGPALETTE) +
-                                     (256 - 1) * sizeof(PALETTEENTRY),
-                                     MEMF_CLEAR);
-    assert(ps->pal != NULL);
-    ps->pal->palVersion = 0x300;
-    ps->pal->palNumEntries = 256;
-    for (i = 0; i < 256; i++) {
-        BYTE v = (BYTE)((i == 0) ? 0 : (i == 1) ? 255 : (i * 255) / 255);
-        ps->pal->palPalEntry[i].peRed   = (BYTE)v;
-        ps->pal->palPalEntry[i].peGreen = (BYTE)v;
-        ps->pal->palPalEntry[i].peBlue  = (BYTE)v;
-        ps->pal->palPalEntry[i].peFlags = 0;
-    }
-    ps->hpal = CreatePalette(ps->pal);
-    assert(ps->hpal != NULL);
-    TRACE("screen: dib=%p bits=%p rowbuf=%p hpal=%p\n",
-          (void *)ps->dib, (void *)ps->bits, (void *)ps->rowbuf,
-          (void *)ps->hpal);
+    /* A 24bpp scanline is w*3 bytes, already a multiple of 4 when w is
+     * a multiple of 4, but the DIB stride is always LONG-aligned. */
+    ps->stride = (ULONG)(((w * 3) + 3) & ~3UL);
+    TRACE("screen: dib=%p bits=%p stride=%lu\n",
+          (void *)ps->dib, (void *)ps->bits, (unsigned long)ps->stride);
 
     /* screen->BarLayer->rp is used by src/menu.c:445 and
      * src/dpinit2.c:79 to measure menu text. */
@@ -248,10 +232,6 @@ void CloseScreen(struct Screen *s) {
     ps = s->portable;
     if (ps != NULL) {
         if (ps->dib != NULL) DeleteObject(ps->dib);
-        if (ps->hpal != NULL) DeleteObject(ps->hpal);
-        if (ps->pal != NULL)
-            FreeMem(ps->pal, sizeof(LOGPALETTE) + (256 - 1) * sizeof(PALETTEENTRY));
-        if (ps->rowbuf != NULL) FreeMem(ps->rowbuf, (ULONG)ps->width);
         /* ps->bits belongs to the DIB section; not freed here. */
         FreeMem(ps, sizeof(*ps));
         }
