@@ -88,6 +88,25 @@ button, bit 2 for right, from `GetKeyState`.
 Done: `PListen`'s loop compiles and a test posts a key and a mouse
 event and reads both back.
 
+Step 3 is done (commit 466b043). Two constraints it established, both
+learned the hard way:
+
+- **No pump thread.** One thread owns the message queue, so `Wait` pumps
+  it itself: `Wait` calls `PortablePumpWait` between bounded waits
+  (`WAIT_SLICE`, 20 ms). `PortablePumpWait` lives in `display.c`, not
+  `input.c`, because that is where the window and the quit flag are.
+  `input.c` only waits. Do not move it back into `input.c`: that pulls
+  `display.c` into `input_test`'s link.
+- **No Win32 types in a portable header.** `hostcheck` force-includes
+  `amiga-stubs.h` into every `src/` file without `windows.h`, so
+  `portable/*.h` must not name `DWORD`, `HWND`, `HANDLE` and the rest.
+  `PortablePumpWait(unsigned long ms)`, not `DWORD`. `BOOL` is fine: it
+  comes from `exec/types.h`, not `windows.h`. Naming `DWORD` broke all
+  78 hostcheck files at once.
+
+Also: a portable `.c` that calls into `display.c` must link `display.c`.
+`input_test.c` links `display.c gfx.c mem.c` for that reason.
+
 ### 4. S5 dos and fonts
 
 Files: `compat/portable/dos.h`, `compat/portable/dos.c`,
@@ -153,10 +172,21 @@ respect:
 Done: `./tools/hostcheck.sh` still 2 failures; `gcc -c` on every
 `compat/portable/*.c` succeeds.
 
+Step 6 is done (commit 1573f0c). `amiga-stubs.h` includes
+`portable/{mem,gfx,display,input}.h` at the top and the duplicated
+structs and constants are gone: 22 shared structs, one definition each.
+`Node`, `List`, `MsgPort`, `Message` and `Process` are defined in
+`amiga-stubs.h` only, and `portable/input.h` forward-declares them.
+`portable/input.c` includes `amiga-stubs.h` so it sees the same
+definitions `src/` does. Do not reintroduce a second copy of any of
+them: that is a latent segfault and it fired during the S4 bring-up.
+
 ### 6a. Steps 3-5, in the order 3, 4, 5
 
 Unchanged from the original plan, now built on one definition of each
 struct.
+
+Step 3 is done (commit 466b043); steps 4 and 5 remain.
 
 ### 7. First link
 
