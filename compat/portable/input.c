@@ -27,6 +27,7 @@
 #include <exec/types.h>
 #include <amiga-stubs.h>
 #include "portable/mem.h"
+#include "portable/display.h"
 #include "portable/input.h"
 
 /* ---- the port table ---- */
@@ -45,9 +46,16 @@ static int  gNPorts = 0;
 
 /* Messages are allocated as IntuiMessage when they come from the window
  * procedure and as Message otherwise, but both start with struct
- * Message, so one free list of Message is enough. */
+ * Message, so one free list of Message is enough. The block must be
+ * large enough for the bigger of the two: IntuiMessage is 72 bytes
+ * against Message's 48, and writing an IntuiMessage into a Message-sized
+ * block runs off the end and corrupts whatever follows the pool --
+ * gNMsgs was observed as 1310750 instead of 1. */
 struct MsgRec {
-    struct Message msg;
+    union {
+        struct Message      msg;
+        struct IntuiMessage im;
+    } u;
     struct MsgRec *next;
 };
 #define MAX_MSGS 64
@@ -59,6 +67,10 @@ static struct Process gProcess;
 static ULONG gSignals = 0;
 static ULONG gSigPending = 0;
 static BOOL  gForbid = FALSE;
+
+/* How long Wait sleeps between message pumps. Long enough not to spin,
+ * short enough that a drag or a key repeat feels immediate. */
+#define WAIT_SLICE 20
 
 static void InitPools(void) {
     int i;
@@ -304,7 +316,7 @@ struct Message *PortableAllocMsg(void) {
     assert(rec != NULL);   /* pool exhausted: a real bug, not a fallback */
     gFree = rec->next;
     memset(rec, 0, sizeof(*rec));
-    return &rec->msg;
+    return &rec->u.msg;
 }
 
 /* ---- tasks and signals ---- */
@@ -328,18 +340,37 @@ ULONG Wait(ULONG signals) {
          * pending rather than blocking forever. */
         return signals & gSigPending;
     }
-    i = (int)WaitForMultipleObjects((DWORD)n, evs, FALSE, INFINITE);
-    assert(i >= 0 && i != (int)WAIT_FAILED);
-    got = bits[i - (int)WAIT_OBJECT_0];
-    /* Consume every event that fired, not only the one that woke us. */
-    for (i = 0; i < n; i++) {
-        if (WaitForSingleObject(evs[i], 0) == WAIT_OBJECT_0) {
-            got |= bits[i];
-            ResetEvent(evs[i]);
+    /* No pump thread: this is the thread that owns the message queue, so
+     * it must pump here or WndProc never runs and nothing ever sets an
+     * event. The wait is bounded so WM_PAINT and WM_CLOSE are still
+     * delivered while src/ is blocked; a signal that is already pending
+     * is returned before the wait, so a burst is never lost.
+     *
+     * PortablePumpWait lives in display.c, which owns the window and
+     * knows when the last one is gone. input.c only waits. */
+    for (;;) {
+        got = signals & gSigPending;
+        if (got != 0) return got;
+        if (PortablePumpWait(WAIT_SLICE)) return 0;   /* WM_QUIT */
+        /* Did the pump set a signal? src/ must see it before sleeping. */
+        got = signals & gSigPending;
+        if (got != 0) return got;
+        i = (int)WaitForMultipleObjects((DWORD)n, evs, FALSE, WAIT_SLICE);
+        if (i >= 0 && i != (int)WAIT_FAILED) {
+            got = bits[i - (int)WAIT_OBJECT_0];
+            /* Consume every event that fired, not only the one that woke
+             * us. */
+            for (i = 0; i < n; i++) {
+                if (WaitForSingleObject(evs[i], 0) == WAIT_OBJECT_0) {
+                    got |= bits[i];
+                    ResetEvent(evs[i]);
+                }
+            }
+            gSigPending &= ~got;
+            return got;
         }
+        /* Timeout: loop and pump again. */
     }
-    gSigPending &= ~got;
-    return got;
 }
 
 void Forbid(void)  { gForbid = TRUE; }
@@ -384,16 +415,40 @@ void PortablePostMsg(struct MsgPort *port, struct Message *msg) {
 }
 
 void PortableSetMouse(struct Window *w, WORD x, WORD y) {
-    /* w is a struct Window from the Amiga layout, declared in
-     * portable/display.h. This file does not include display.h (see
-     * the note at the top), so the two fields are set through their
-     * offsets in the real struct: MouseX and MouseY sit after
-     * LeftEdge/TopEdge/Width/Height. Rather than hard-code offsets,
-     * the caller in display.c sets them directly; this entry point
-     * exists for src/-side code and is a no-op without the type. */
-    (void)w; (void)x; (void)y;
+    /* The Amiga keeps the mouse position in the Window, and src/ reads
+     * mainW->MouseX/MouseY directly. The portable window procedure has
+     * the Win32 coordinates, so it stores them here. */
+    assert(w != NULL);
+    w->MouseX = x;
+    w->MouseY = y;
 }
 
 void PortableSignal(ULONG sigBits) {
     gSigPending |= sigBits;
+}
+
+/* ---- the window procedure feed ----
+ * One IntuiMessage per Win32 event, posted to the window's UserPort.
+ * src/ casts the result to struct IntuiMessage and reads Class, Code,
+ * Qualifier, MouseX, MouseY and IAddress, so those are filled here.
+ * IAddress carries the WPARAM/LPARAM the event needs (a key code, or
+ * the Win32 message that produced the event) because src/ has no other
+ * way to reach it. */
+void PortablePostEvent(struct Window *w, UWORD class, UWORD code,
+                       UWORD qualifier, void *address, WORD x, WORD y) {
+    struct Message *m;
+    assert(w != NULL);
+    if (w->UserPort == NULL) return;
+    m = PortableAllocMsg();
+    assert(m != NULL);
+    ((struct IntuiMessage *)m)->Class = class;
+    ((struct IntuiMessage *)m)->Code = code;
+    ((struct IntuiMessage *)m)->Qualifier = qualifier;
+    ((struct IntuiMessage *)m)->IAddress = address;
+    ((struct IntuiMessage *)m)->MouseX = x;
+    ((struct IntuiMessage *)m)->MouseY = y;
+    PortablePostMsg(w->UserPort, m);
+    /* PutMsg already set gSigPending and the port event, so Wait wakes.
+     * Nothing else to do: the mouse position is published by
+     * PortableSetMouse before this call. */
 }

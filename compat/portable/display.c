@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "portable/display.h"
+#include "portable/input.h"
 
 struct PortableScreen {
     HBITMAP dib;     /* 24bpp, 640x400, bottom-up; B,G,R per pixel */
@@ -127,6 +128,45 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         /* The id is (menunum << 8) | itemindex; see BuildMenu. */
         gMenuPick = (WORD)LOWORD(wp);
         return 0;
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_RBUTTONUP: {
+        int x = (int)(short)LOWORD(lp);
+        int y = (int)(short)HIWORD(lp);
+        UWORD but = 0;
+        if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) but = SELECTDOWN;
+        else but = SELECTDOWN;
+        if (w != NULL) {
+            PortableSetMouse(w, (WORD)x, (WORD)y);
+            PortablePostEvent(w, MOUSEBUTTONS, but, 0, NULL,
+                              (WORD)x, (WORD)y);
+        }
+        return 0;
+    }
+    case WM_MOUSEMOVE: {
+        int x = (int)(short)LOWORD(lp);
+        int y = (int)(short)HIWORD(lp);
+        if (w != NULL) {
+            PortableSetMouse(w, (WORD)x, (WORD)y);
+            PortablePostEvent(w, MOUSEMOVE, 0, 0, NULL, (WORD)x, (WORD)y);
+        }
+        return 0;
+    }
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+        /* src/ reads Class, Code and Qualifier; the Win32 virtual key
+         * is the code, and IAddress carries the raw message so a
+         * caller that needs the scan code can recover it. */
+        if (w != NULL)
+            PortablePostEvent(w, RAWKEY, (UWORD)wp, 0,
+                              (void *)(ULONG_PTR)lp, w->MouseX, w->MouseY);
+        return 0;
+    case WM_CLOSE:
+        if (w != NULL)
+            PortablePostEvent(w, CLOSEWINDOW, 0, 0, NULL,
+                              w->MouseX, w->MouseY);
+        return 0;
     case WM_DESTROY:
         /* Closing the last window is how src/ ends: CloseWindow in
          * src/dpinit.c:338 is followed by exit(). */
@@ -141,6 +181,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 static void EnsureClass(void) {
     WNDCLASSA wc;
     if (GetClassInfo(gInst, gClass, &wc)) return;
+    /* A NULL instance cannot own a window class: RegisterClass fails
+     * with ERROR_PROC_NOT_FOUND (126) and the assert below fires with
+     * no clue why. Say so here. */
+    assert(gInst != NULL && "PortableInit(NULL): no HINSTANCE");
     memset(&wc, 0, sizeof(wc));
     wc.style         = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc   = WndProc;
@@ -152,7 +196,11 @@ static void EnsureClass(void) {
      * in wingdi.h, which WIN32_LEAN_AND_MEAN drops, so it is declared
      * here rather than widening osapi.h. */
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
-    assert(RegisterClass(&wc) != 0);
+    if (RegisterClass(&wc) == 0) {
+        fprintf(stderr, "RegisterClass(%s) failed: %lu\n", gClass,
+                (unsigned long)GetLastError());
+        abort();
+    }
 }
 
 /* ---- screen ---- */
@@ -366,6 +414,15 @@ struct Window *OpenWindow(struct NewWindow *nw) {
 
     title = (const char *)nw->Title;
     if (title == NULL) title = "";
+
+    /* On the Amiga, Intuition creates the window's UserPort inside
+     * OpenWindow; src/ never calls CreatePort for a window (only
+     * print.c and timer.c make ports of their own). The portable layer
+     * must do the same, or every w->UserPort dereference in src/ faults.
+     * The name is what src/hook.c and FindPort would look up. */
+    w->UserPort = CreatePort(title, 0);
+    assert(w->UserPort != NULL);
+
     style = (nw->Flags & BORDERLESS) ? (DWORD)WS_POPUP
                                      : (DWORD)WS_OVERLAPPEDWINDOW;
     pw->hwnd = CreateWindowExA(0, gClass, title, style,
@@ -451,6 +508,13 @@ void CloseWindow(struct Window *w) {
             w->portable = NULL;
         FreeMem(pw, sizeof(*pw));
         }
+    /* The port was made here, so it dies here. src/ replies to every
+     * message it takes, so the queue is normally empty; DeletePort drops
+     * whatever is left rather than leaking it past the pool. */
+    if (w->UserPort != NULL) {
+        DeletePort(w->UserPort);
+        w->UserPort = NULL;
+        }
     FreeMem(w, sizeof(*w));
     assert(gWindows > 0);
     gWindows--;
@@ -513,6 +577,26 @@ void PortablePump(void) {
         TranslateMessage(&msg);
         DispatchMessage(&msg);
         }
+}
+
+/* Pump until the queue is empty or ms elapses. Returns TRUE when the
+ * loop should end (WM_QUIT). Wait calls this between bounded waits: one
+ * thread owns the message queue, so the pump has to happen on the same
+ * thread that blocks, and it cannot block indefinitely or WM_PAINT and
+ * WM_CLOSE would never arrive. */
+BOOL PortablePumpWait(DWORD ms) {
+    MSG msg;
+    BOOL quit = FALSE;
+    DWORD until = GetTickCount() + ms;
+    for (;;) {
+        while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) { gDone = TRUE; return TRUE; }
+            TranslateMessage(&msg);
+            DispatchMessage(&msg);
+            }
+        if (GetTickCount() >= until) return quit;
+        Sleep(1);
+    }
 }
 
 BOOL PortableDone(void) { return gDone; }

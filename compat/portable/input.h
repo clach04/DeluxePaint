@@ -56,5 +56,8 @@ void  PortablePostMsg(struct MsgPort *port, struct Message *msg);
 void  PortableSetMouse(struct Window *w, WORD x, WORD y);
 void  PortableSignal(ULONG sigBits);
 BOOL  PortableForbidding(void);
+void  PortablePostEvent(struct Window *w, UWORD class, UWORD code,
+                        UWORD qualifier, void *address, WORD x, WORD y);
+BOOL  PortablePumpWait(unsigned long ms);
 
 #endif
