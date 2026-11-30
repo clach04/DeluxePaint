@@ -286,7 +286,7 @@ local char *gStrings[LIM_COMMANDS] = {
     "SPREAD",  "Ex",  "COPY",  "RANGE:"  };
 
 local struct IntuiText InitGText = {
-    0,1,JAM1, 2,1, &_TestFont, NULL,NULL };
+    0,1,JAM1, 2,1,0, &_TestFont, NULL,NULL };
 
 /* gText stands for gadget text */
 local struct IntuiText *gText = NULL;
