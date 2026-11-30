@@ -431,6 +431,25 @@ SetFormat(fmt,depth)
     nColors = 1<<depth;
 
     /* initialize hidden raster */
+#ifdef PORTABLE_HOST
+    /* The drop lost the Planes arrays of five BitMap globals.
+     * TmpAllocBitMap (bitmaps.c:39) does setmem(bm->Planes, ...) and
+     * then fills bm->Planes[i], so the array must exist before
+     * NewSizeBitMap; on the Amiga each was a static the original build
+     * carried, and nothing in src/ ever allocates one. InitBitMap is the
+     * portable allocator for exactly this and src/ already calls it on 13
+     * other BitMaps.
+     *
+     * All five are needed here, not only hidbm: curbrush.c:42 FixUpPen
+     * reads penBM.Planes[0] during DPInit, and brBM/brSVBM/penSVBM are
+     * the brush and pen objects the same path sizes. Fixing hidbm alone
+     * moved the fault to penBM, which is how the other four were found. */
+    InitBitMap(&hidbm,depth,screenBox.w,screenBox.h);
+    InitBitMap(&brBM,depth,screenBox.w,screenBox.h);
+    InitBitMap(&brSVBM,depth,screenBox.w,screenBox.h);
+    InitBitMap(&penBM,depth,screenBox.w,screenBox.h);
+    InitBitMap(&penSVBM,depth,screenBox.w,screenBox.h);
+#endif
     if (clientBitMap==NULL) NewSizeBitMap(&hidbm,depth,screenBox.w,screenBox.h); 
     AllocTmpRas();
     mainRP->TmpRas = &tmpRas;	/* temp raster for area filling*/

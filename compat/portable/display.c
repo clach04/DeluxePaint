@@ -295,8 +295,22 @@ void CloseScreen(struct Screen *s) {
 
 /* ---- menus ---- */
 
-/* src/menu.c numbers a menu item as (menunum << 5) + item. The Win32
- * command id carries the same information as (menunum << 8) | item. */
+/* src/menu.c numbers a menu item as (menunum << 5) + item, and
+ * DoMenEvent decodes it with ITEMNUM/MENUNUM/SUBNUM, which are defined
+ * in portable/display.h to match. The item is the low 5 bits, the menu
+ * starts at bit 5, and the subitem is above that at bit 10.
+ *
+ * This used to pack (menunum << 8) | item, which does not agree with
+ * src/: item 6 of menu 1 became 0x0106, and MENUNUM(0x0106) is 8 -- a
+ * menu that does not exist. A Win32 command id must decode to the menu
+ * and item src/ expects, so the two packings are one format, not two.
+ *
+ * The subitem field is left 0. BuildMenu has one level of submenu and
+ * appends every item in it with its own index, so a Win32 command id
+ * carries the item and never a subitem. The SubInit items (picMI[5],
+ * picMI[6] and the rest) are the ones src/ reads a subitem from, and
+ * they reach DoMenEvent through the menu path, not this one; filling in
+ * bits 10+ belongs with the menu-behaviour work, not with the link. */
 static HMENU BuildMenu(struct Menu *menu) {
     HMENU bar;
     WORD n;
@@ -324,7 +338,8 @@ static HMENU BuildMenu(struct Menu *menu) {
                 text = "";
             assert(strlen(text) < sizeof(label));
             strcpy(label, text);
-            AppendMenuA(sub, MF_STRING, (UINT_PTR)(((n << 8) | k) & 0xffff), label);
+            AppendMenuA(sub, MF_STRING,
+                        (UINT_PTR)(((n << 5) | k) & 0xffff), label);
         }
         name = (const char *)m->MenuName;
         if (name == NULL) name = "";

@@ -3,6 +3,7 @@
  * PLANEPTR per depth, each Rows * BytesPerRow bytes. Blits are
  * per-pixel on the host; speed is not a v1 goal. */
 #include "portable/gfx.h"
+#include <assert.h>
 #include <string.h>
 
 /* ---- construction ---- */
@@ -15,9 +16,37 @@ void InitBitMap(struct BitMap *bm, UBYTE depth, WORD width, WORD rows) {
     bm->Planes      = (PLANEPTR *)AllocMem(sizeof(PLANEPTR) * 8, MEMF_CLEAR);
     }
 
+/* Each RastPort gets its own AreaInfo, because src/ uses AreaInfo as
+ * blitter scratch and not only for polygon fills.
+ *
+ * HLineBlt (src/blitops.c:63) writes ar->fwmask, ar->bltcon0 and the
+ * rest on every horizontal line it draws, where ar is rp->AreaInfo. So a
+ * RastPort with a NULL AreaInfo faults on the first line of the first
+ * paint, which is what happened: screenRP was InitRastPort'd and given a
+ * BitMap but never an AreaInfo, because the only InitArea call in src/ is
+ * polyf.c:149, reached when the polygon tool is first used.
+ *
+ * The storage is a pool, handed out one per InitRastPort and never
+ * reclaimed: a RastPort is initialised once and lives as long as the
+ * program, and src/ re-InitRastPort's a RastPort only to change its
+ * BitMap. A pool that is exhausted reuses slot 0 rather than returning a
+ * NULL AreaInfo, because a NULL here is the fault this exists to avoid. */
+#define MAX_RASTPORTS 16
+#define AREA_WORDS 64
+static struct AreaInfo gAreaInfos[MAX_RASTPORTS];
+static WORD gAreaBufs[MAX_RASTPORTS][AREA_WORDS * 2];
+static int gNRastPorts = 0;
+
 void InitRastPort(struct RastPort *rp) {
+    int i;
+    assert(rp != NULL);
     memset(rp, 0, sizeof(*rp));
     rp->DrawMode = JAM1;
+    i = gNRastPorts;
+    if (i >= MAX_RASTPORTS) i = 0;
+    else gNRastPorts++;
+    InitArea(&gAreaInfos[i], gAreaBufs[i], AREA_WORDS);
+    rp->AreaInfo = &gAreaInfos[i];
     }
 
 /* ---- state ---- */

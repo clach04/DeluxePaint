@@ -53,6 +53,33 @@
 #define MENUNULL       0x0004
 #define MENUUP         0x0010
 #define MENUDOWN       0x0020
+
+/* ---- the menu code, as src/menu.c packs and unpacks it ----
+ * DoMenEvent (src/menu.c:393) receives a code in IntuiMessage.Code and
+ * calls ITEMNUM, SUBNUM and MENUNUM on it. Those three are used but
+ * never defined anywhere in the drop and have no NDK equivalent
+ * (docs/audit/amiga-api-gaps.md, class C), so the definition is here.
+ *
+ * The packing is fixed by two things in the drop that already agree:
+ * SetMenuEnabled in display.c does `menunum >> 5`, and src/menu.c's own
+ * comment numbers an item as (menunum << 5) + item. So the item is the
+ * low 5 bits and the menu starts at bit 5. The subitem goes above the
+ * menu, at bit 10.
+ *
+ * src/ has 5 menus, at most 8 items each (picMI[8]) and 8 subitems, so
+ * 5 bits per field is ample. MENUNULL is 0x0004, which is menu 0 item 4:
+ * DoMenEvent compares the whole code against it before decoding, so the
+ * value is a sentinel, not a decoded field.
+ *
+ * BuildMenu packs (menu << 5) | item to match. It used to pack
+ * (menu << 8) | item, which decodes under these macros to a menu that
+ * does not exist: item 6 of menu 1 became 0x0106, whose MENUNUM is 8. */
+#define MENU_BITS 5
+#define MENU_ITEM_MASK 0x001f
+#define ITEMNUM(code)  ((code) & MENU_ITEM_MASK)
+#define MENUNUM(code)  (((code) >> MENU_BITS) & MENU_ITEM_MASK)
+#define SUBNUM(code)   ((code) >> (MENU_BITS * 2))
+
 #define SELECTDOWN     0x0001
 #define SELECTUP       0x0002
 #define GADGIMMEDIATE  0x0001
@@ -179,15 +206,29 @@ struct NewScreen {
     struct Gadget *DefaultGadget;
 };
 
-/* Field order fixed by menu.c:40 (ITInit, 8 elements) and symreq.c:49
- * which passes a pointer as the 7th element. */
+/* Field order fixed by the positional initializers in src/, which pass
+ * SEVEN values: menu.c:40 ITInit is {0,1,JAM1,0,1,NOFONT,name,NULL} and
+ * symreq.c:49 titleText is {0,1,JAM1,36,3,NOFONT,title,&ordText}. So the
+ * 6th value is the string and the 7th is NextText:
+ *
+ *     FrontPen, BackPen, DrawMode, LeftEdge, TopEdge, Width,
+ *     IText, NextText
+ *
+ * ITextFont is LAST, after NextText, and that position is the whole
+ * point. The NDK puts it 6th, before IText, and this header did too: the
+ * string then landed on ITextFont and IText was left NULL, so the first
+ * strlen(it->IText) in MaxMiLength faulted on the first menu item. No
+ * positional initializer in src/ reaches past 7 values, so a field after
+ * NextText is invisible to all of them and still there for the seven
+ * places that assign it by name (menu.c:433, dpinit2.c:56, fnreq.c:409
+ * and four more). */
 struct IntuiText {
     UBYTE FrontPen, BackPen;
     UBYTE DrawMode;
     WORD  LeftEdge, TopEdge, Width;
-    void *ITextFont;
     char  *IText;
     struct IntuiText *NextText;
+    void  *ITextFont;
 };
 
 struct MenuItem {

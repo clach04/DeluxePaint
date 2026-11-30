@@ -69,11 +69,24 @@ void  CloseFont(struct TextFont *font);
 void  RemFont(struct TextFont *font);
 LONG  AvailFonts(void *buffer, LONG bufSize, LONG fontType);
 
+/* SetFont is an Amiga call, not a portable one: src/dpinit.c:125 and
+ * src/text.c:173 call it, and graphics/text.h declares it. It copies
+ * the metrics out of the TextFont onto the RastPort. */
+void  SetFont(struct RastPort *rp, struct TextFont *font);
+
 /* Portable only. Not Amiga names; src/ never calls these.
  * PortableFontHeight is what TextLength will measure with once step 8
- * makes Text real; v1 keeps len * 8 in gfx.c. */
+ * makes Text real; v1 keeps len * 8 in gfx.c.
+ *
+ * PortableSetFont is the portable spelling of SetFont, kept because
+ * dos_test.c calls it; both do the same thing.
+ *
+ * PortableFontOf is deliberately absent. The Amiga RastPort keeps no
+ * font pointer, only the metrics SetFont copies onto it, so there is
+ * nothing to look up, and a stub returning NULL would read as "no font
+ * selected" for every RastPort. Step 8 will expose the TextFont from
+ * display.c, where the host state lives. */
 WORD  PortableFontHeight(struct RastPort *rp);
 void  PortableSetFont(struct RastPort *rp, struct TextFont *font);
-struct TextFont *PortableFontOf(struct RastPort *rp);
 
 #endif

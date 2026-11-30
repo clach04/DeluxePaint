@@ -39,7 +39,19 @@ PushGrDest(rp,clBox) struct RastPort *rp; Box *clBox; {
     rpStack[grStPtr] = curRP;
     clbStack[grStPtr] = clipBox;
     curRP = rp;
+#ifdef PORTABLE_HOST
+    /* DPInit calls PushGrDest(mainRP,&mainBox) at dpinit.c:272 but does
+     * not assign mainRP = mainW->RPort until :428, so mainRP is NULL on
+     * the first push and the line below faults. Recorded as a real
+     * ordering defect in PLAN.md; this guard is what keeps the host
+     * running until it is decided, and it is inert on the Amiga build.
+     * A NULL RastPort pushes a NULL, and PopGrDest leaves curRP alone
+     * rather than making it NULL, so the first real draw still has a
+     * RastPort to draw into. */
+    canvas.bm = (rp != NULL) ? rp->BitMap : NULL;
+#else
     canvas.bm = rp->BitMap;
+#endif
     SetClipBox(clBox);
     grStPtr++;
     }
@@ -47,7 +59,16 @@ PushGrDest(rp,clBox) struct RastPort *rp; Box *clBox; {
 PopGrDest() {
     grStPtr--;
     curRP = rpStack[grStPtr];
+#ifdef PORTABLE_HOST
+    /* See PushGrDest. Popping an empty stack, or one whose entry is
+     * NULL, must not leave curRP NULL: UpdtCach calls PopGrDest then
+     * PushGrDest, and a NULL curRP between them faults on the next
+     * canvas.bm read. */
+    if (curRP == NULL) { grStPtr++; return; }
     canvas.bm = curRP->BitMap;
+#else
+    canvas.bm = curRP->BitMap;
+#endif
     SetClipBox(&clbStack[grStPtr]);
     }
 

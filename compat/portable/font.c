@@ -35,18 +35,24 @@ static struct TextFont *gFonts[MAX_FONTS];
 static int gNFonts = 0;
 static BOOL gStarted = FALSE;
 
-/* RastPort has no font field in the Amiga layout, so the current font
- * is a side table keyed by RastPort address. src/ has three RastPorts
- * that ever set a font (screenRP, mainRP, curRP) and a handful of
- * transient ones, so a small table is enough. */
-#define MAX_RPFONTS 8
-struct RpFontRec { struct RastPort *rp; struct TextFont *font; };
-static struct RpFontRec gRpFonts[MAX_RPFONTS];
-
+/* The current font lives on the RastPort, not in a side table.
+ *
+ * The Amiga RastPort has no font pointer either: SetFont copies the
+ * metrics out of the TextFont into rp->TxHeight, TxWidth and TxBaseline,
+ * and that is all src/ ever reads. text.c:110 GetTextSizeParams reads
+ * exactly those three fields, and nothing in src/ dereferences a
+ * RastPort font pointer. So a side table keyed by RastPort address was
+ * solving a problem the Amiga layout does not have, and it was wrong in
+ * the same way: it needed a slot per RastPort, and a RastPort that was
+ * never registered silently reported the 8x8 default.
+ *
+ * PortableFontOf is kept for step 8, which will need the TextFont to
+ * draw glyphs, and it is derived from the metrics rather than stored:
+ * a RastPort whose TxHeight is 0 has no font, which is the same test
+ * the Amiga makes. */
 static void Start(void) {
     if (!gStarted) {
         memset(gFonts, 0, sizeof(gFonts));
-        memset(gRpFonts, 0, sizeof(gRpFonts));
         gStarted = TRUE;
     }
 }
@@ -173,40 +179,45 @@ LONG AvailFonts(void *buffer, LONG bufSize, LONG fontType) {
 
 /* ---- portable only ---- */
 
-void PortableSetFont(struct RastPort *rp, struct TextFont *font) {
-    int i;
+/* SetFont is an Amiga call, not a portable one: src/dpinit.c:125 and
+ * src/text.c:173 both call it, and it is declared in
+ * graphics/text.h. It copies the metrics out of the TextFont onto the
+ * RastPort, which is the whole of what the Amiga SetFont does and the
+ * whole of what src/ reads back. */
+void SetFont(struct RastPort *rp, struct TextFont *font) {
     Start();
     assert(rp != NULL);
-    for (i = 0; i < MAX_RPFONTS; i++) {
-        if (gRpFonts[i].rp == rp) {
-            gRpFonts[i].font = font;
-            return;
-        }
+    if (font == NULL) {
+        /* The Amiga would fault. v1 has one font and it is never NULL
+         * when src/ gets here, so this is a guard, not a fallback: the
+         * RastPort keeps whatever metrics it had rather than being
+         * zeroed into an unreadable state. */
+        return;
     }
-    for (i = 0; i < MAX_RPFONTS; i++) {
-        if (gRpFonts[i].rp == NULL) {
-            gRpFonts[i].rp = rp;
-            gRpFonts[i].font = font;
-            return;
-        }
-    }
-    /* Table full: overwrite the first slot rather than lose the call. */
-    gRpFonts[0].font = font;
+    rp->TxHeight   = (WORD)font->tf_YSize;
+    rp->TxWidth    = font->tf_XSize;
+    rp->TxBaseline = (WORD)font->tf_Baseline;
 }
 
-struct TextFont *PortableFontOf(struct RastPort *rp) {
-    int i;
-    Start();
-    for (i = 0; i < MAX_RPFONTS; i++)
-        if (gRpFonts[i].rp == rp) return gRpFonts[i].font;
-    return NULL;
+/* PortableFontOf is deliberately absent. It was a side-table lookup,
+ * and the side table is gone: the Amiga RastPort keeps no font pointer,
+ * only the metrics SetFont copies onto it, so there is nothing to look
+ * up. Step 8 will keep the TextFont on the RastPort's host side in
+ * display.c, where the other host state lives, and expose it from
+ * there. A stub returning NULL would be a silent fallback, which is
+ * worse than no function: it would read as "no font selected" for every
+ * RastPort. */
+
+void PortableSetFont(struct RastPort *rp, struct TextFont *font) {
+    SetFont(rp, font);
 }
 
 WORD PortableFontHeight(struct RastPort *rp) {
-    struct TextFont *tf = PortableFontOf(rp);
     Start();
-    if (tf != NULL) return (WORD)tf->tf_YSize;
-    /* No font selected: the topaz 8x8 the sources assume. */
-    (void)rp;
+    assert(rp != NULL);
+    /* The metrics on the RastPort are the truth, because SetFont put
+     * them there. No font selected means TxHeight is 0, and the
+     * sources assume topaz 8x8 in that case. */
+    if (rp->TxHeight > 0) return (WORD)rp->TxHeight;
     return 8;
 }
