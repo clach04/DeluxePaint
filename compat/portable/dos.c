@@ -210,9 +210,23 @@ LONG Write(BPTR file, const void *buffer, LONG nBytes) {
 }
 
 /* The plain names, for the src/ files that never see osapi.h.
- * See the note above PortableErr. */
+ * See the note above PortableErr.
+ *
+ * All five, not only Read and Write. src/ calls Open (dpio.c:81, :135,
+ * :180, :249), Close (dpio.c:107, :138, :255, :324) and DeleteFile
+ * (dpio.c:190) with no declaration, exactly as it calls Read and Write,
+ * and the linker wants those exact symbols. Renaming only Read and Write
+ * left three undefined references on the first step 7 link.
+ *
+ * Close is the awkward one: src/clip.c:165 defines its own local Close
+ * for polygon closing, so the prototype cannot live in portable/dos.h.
+ * The definition here is still the one dpio.c links to, because clip.c's
+ * is static and has no external linkage to collide with. */
 #undef Read
 #undef Write
+#undef Open
+#undef Close
+#undef DeleteFile
 LONG Read(BPTR file, void *buffer, LONG nBytes) {
     return AmigaRead(file, buffer, nBytes);
 }
@@ -220,8 +234,23 @@ LONG Read(BPTR file, void *buffer, LONG nBytes) {
 LONG Write(BPTR file, const void *buffer, LONG nBytes) {
     return AmigaWrite(file, buffer, nBytes);
 }
-#define Read  AmigaRead
-#define Write AmigaWrite
+
+BPTR Open(const char *name, LONG mode) {
+    return AmigaOpen(name, mode);
+}
+
+LONG Close(BPTR file) {
+    return AmigaClose(file);
+}
+
+LONG DeleteFile(const char *name) {
+    return AmigaDeleteFile(name);
+}
+#define Read      AmigaRead
+#define Write     AmigaWrite
+#define Open      AmigaOpen
+#define Close     AmigaClose
+#define DeleteFile AmigaDeleteFile
 
 LONG Seek(BPTR file, LONG position, LONG mode) {
     long old, want, base;

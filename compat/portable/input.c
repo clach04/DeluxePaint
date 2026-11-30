@@ -394,18 +394,28 @@ struct Process *FindTask(const char *name) {
 volatile struct Custom custom;
 volatile struct CIA    ciaa;
 
-static void UpdateCia(void) {
+/* MouseBut is NOT defined here. src/mousebut.c:14 defines it, and it
+ * reads exactly these two fields:
+ *
+ *     if ((ciaa.ciapra & 0x40) == 0) v |= 1;
+ *     if ((custom.potinp & 0x400) == 0) v |= 2;
+ *
+ * so the portable layer's job is only to keep ciaa.ciapra and
+ * custom.potinp current. Defining MouseBut here as well is a duplicate
+ * symbol at link time -- it fired on the first step 7 link -- and it
+ * would also shadow the src/ definition, which is the one the drop was
+ * written against. portable/input.h still declares MouseBut, because
+ * src/ includes system.h and needs the prototype.
+ *
+ * PortableUpdateCia is exported, not static, because src/mousebut.c
+ * cannot call a static: it is the only thing that refreshes the two
+ * fields, and src/ reads them on every MouseBut call. The window
+ * procedure in display.c calls it on the way past, so the values are
+ * fresh before src/ looks. */
+void PortableUpdateCia(void) {
     /* Bit 6 clear means pressed; bit 0x400 clear means pressed. */
     custom.potinp = (GetAsyncKeyState(VK_RBUTTON) & 0x8000) ? 0 : 0x400;
     ciaa.ciapra   = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) ? 0 : 0x40;
-}
-
-SHORT MouseBut(void) {
-    SHORT v = 0;
-    UpdateCia();
-    if ((ciaa.ciapra & 0x40) == 0) v |= 1;
-    if ((custom.potinp & 0x400) == 0) v |= 2;
-    return v;
 }
 
 /* ---- portable feed, called from display.c ---- */
