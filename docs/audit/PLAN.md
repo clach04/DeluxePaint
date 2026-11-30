@@ -197,6 +197,67 @@ Add a `portable/main.c` that calls `DPInit`, `NewIMode(IM_draw)`, and
 Done: `dpaint.exe` builds. It may not draw yet; the criterion is that
 it links and starts.
 
+Part 1 is done (commit db94880). `portable/main.c` exists and is the
+Win32 entry point: `-mwindows` makes ld look for `WinMain` and src/ has
+none, its `main()` being `src/prism.c:267` and K&R. main.c calls
+`PortableInit` with the real `HINSTANCE` -- nothing in src/ calls it, and
+without it `RegisterClass` fails with 126 -- then `main(argc, argv)`.
+
+Two link defects it exposed, both in the portable layer and both fixed:
+`MouseBut` was defined in both `src/mousebut.c:14` and `portable/input.c`
+(src/ owns it; the portable copy is gone and `UpdateCia` is exported as
+`PortableUpdateCia`), and `Open` `Close` `DeleteFile` were undefined
+because `portable/dos.c` compiles them as `Amiga*` and the alias block
+covered only `Read` and `Write`.
+
+`dpaint.exe` does NOT link yet. 21 symbols are undefined, all Intuition
+or graphics calls from src/ with no portable seam. src/ is untouched by
+this and must stay that way; the fix is stubs or minimal
+implementations under `compat/`, which is the same policy that produced
+`compat/lattice.c` for `bootit` and `lfmult`.
+
+The 21, in the groups `docs/audit/amiga-api-gaps.md` already implies.
+"Cut" means the v1 feature is absent, so the stub returns failure and
+the caller's own error path runs.
+
+Never defined anywhere, no NDK equivalent, need a local definition:
+
+    ITEMNUM MENUNUM SUBNUM   src/menu.c:396-398   Lattice-era intuition
+                                                 menu decoding helpers
+    BNDRYOFF                 src/pgraph.c:281, src/prism.c:251
+                                                 graphics layers call
+                                                 dropped from the drop
+
+Graphics, real or cut per the v1 list:
+
+    SetRGB4   (5 sites)  LoadRGB4 (3)  GetRGB4 (3)   palette: cut, so
+                                                     these are no-ops
+                                                     that leave the
+                                                     default palette
+    SetFont   (2)                                    real: portable/font.c
+                                                     already has the
+                                                     TextFont, this is
+                                                     the SetFont call
+    WaitTOF   (2)                                    beam sync: cut
+    Flood     (5)                                    flood fill: step 8
+                                                     draws, so a no-op
+                                                     that returns
+                                                     without filling
+
+Intuition, all cut in v1 (requesters, Workbench, gadgets):
+
+    RefreshGadgets (4)  AddGadget (4)  ModifyIDCMP (4)
+    Request (2)  AutoRequest (1)  InitRequester (2)  GetPrefs (1)
+    OpenWorkBench (2)  CloseWorkBench (1)  WBenchMsg (1)
+    PutDiskObject (1)
+
+None of these is step 7 work in the sense of new design: each is a
+stub with a comment saying which v1 cut it belongs to, except `SetFont`
+and the four never-defined macros, which need a real definition. The
+open question for review is whether `Flood` and the palette calls should
+be stubs now or wait for step 8, since step 8 is what makes drawing real
+and a no-op `Flood` is indistinguishable from a broken one until then.
+
 ### 8. Draw loop
 
 Make `BltBitMap`, `RectFill`, `WritePixel`, `ReadPixel` real on the
