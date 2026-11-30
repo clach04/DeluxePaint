@@ -9,12 +9,19 @@
 #include <exec/types.h>
 
 /* ---- the portable layer, included FIRST ----
- * Seams S1-S5 are implemented under compat/portable/ and declared in
- * portable/{mem,gfx,display,input,dos,font}.h. This header used to
+ * Seams S1-S6 are implemented under compat/portable/ and declared in
+ * portable/{mem,gfx,display,input,dos,font,exec}.h. This header used to
  * carry a second copy of those structs, hand-shaped from the call
  * sites; two definitions of one struct in one program is a latent
  * segfault and it fired (S4 bring-up). The portable headers are now the
  * only definition, so src/ and the portable .c files see one layout.
+ *
+ * portable/exec.h is here for the prototypes, not for a struct: src/
+ * calls OpenLibrary, CloseLibrary, OpenDevice, CloseDevice, DoIO,
+ * SendIO, AddIntServer and RemIntServer with no declaration of its own
+ * (8 call sites in 5 files), which without this include is the same
+ * class E implicit-declaration gap as printf. It costs no struct and no
+ * constant that src/ does not already have.
  *
  * Order matters, twice over.
  *
@@ -36,6 +43,7 @@
 #include "portable/display.h"
 #include "portable/input.h"
 #include "portable/dos.h"
+#include "portable/exec.h"
 
 #ifndef NULL
 #define NULL 0

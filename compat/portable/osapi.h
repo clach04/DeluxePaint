@@ -53,5 +53,19 @@
 #undef GetTempPath
 #define DeleteFile  AmigaDeleteFile
 #define GetTempPath AmigaGetTempPath
+/* SetTimer and KillTimer are NOT renamed, though winuser.h declares both
+ * (SetTimer(HWND, UINT_PTR, UINT, TIMERPROC) at winuser.h:3044) and
+ * WIN32_LEAN_AND_MEAN drops neither. The rename looks right and is not:
+ * src/timer.c:36 and :45 define both with no prototype in any header, so
+ * renaming reaches the callers but not the definitions, and every caller
+ * would want AmigaSetTimer while timer.o exports SetTimer. That is a
+ * link failure at step 7, not a warning.
+ *
+ * The rule instead: a portable .c that needs the Win32 timer must not
+ * include windows.h. display.c already does this -- it is the one
+ * portable file that calls SetTimer and KillTimer, and it declares the
+ * Win32 pair itself. Keep the Win32 timer in display.c and out of every
+ * file that includes osapi.h. src/ is hostchecked without windows.h and
+ * never sees any of this. */
 
 #endif
