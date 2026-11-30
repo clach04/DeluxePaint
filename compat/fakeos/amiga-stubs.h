@@ -9,17 +9,24 @@
 #include <exec/types.h>
 
 /* ---- the portable layer, included FIRST ----
- * Seams S1-S4 are implemented under compat/portable/ and declared in
- * portable/{mem,gfx,display,input}.h. This header used to carry a
- * second copy of those structs, hand-shaped from the call sites; two
- * definitions of one struct in one program is a latent segfault and it
- * fired (S4 bring-up). The portable headers are now the only
- * definition, so src/ and the portable .c files see one layout.
+ * Seams S1-S5 are implemented under compat/portable/ and declared in
+ * portable/{mem,gfx,display,input,dos,font}.h. This header used to
+ * carry a second copy of those structs, hand-shaped from the call
+ * sites; two definitions of one struct in one program is a latent
+ * segfault and it fired (S4 bring-up). The portable headers are now the
+ * only definition, so src/ and the portable .c files see one layout.
  *
- * Order matters. display.h includes gfx.h, and input.h forward-declares
- * Node, List, MsgPort, Message and Process, which are defined below:
- * input.h needs List, and List needs Node, so the portable headers come
- * first and the exec structs second.
+ * Order matters, twice over.
+ *
+ * display.h includes gfx.h, and input.h forward-declares Node, List,
+ * MsgPort, Message and Process, which are defined below: input.h needs
+ * List, and List needs Node, so those portable headers come first and
+ * the exec structs second.
+ *
+ * font.h is the other way round: struct TextFont holds a struct Message
+ * by value, as the NDK does, and Message is defined here in terms of
+ * Node. font.h is therefore included after the exec structs, at the
+ * "libraries/diskfont.h" marker further down. Keep it there.
  *
  * No portable header names a Win32 type: hostcheck force-includes this
  * file into every src/ file and does not include windows.h. display.h
@@ -28,6 +35,7 @@
 #include "portable/gfx.h"
 #include "portable/display.h"
 #include "portable/input.h"
+#include "portable/dos.h"
 
 #ifndef NULL
 #define NULL 0
@@ -51,7 +59,6 @@
 #define WINDOWDRAG 0x0002
 #define TOPAZ_SIXTY 8
 #define PRD_DUMPRPORT 1
-#define AFF_DISK 0
 
 struct Custom { UWORD pad[8]; UWORD potinp; UBYTE dummy[64]; };
 struct CIA { UBYTE ciapra; UBYTE dummy[3]; };
@@ -160,18 +167,12 @@ struct Requester {
 #define GADGETUP      0x0002
 #define GADGETDOWN    0x0004
 
-/* ---- libraries/dos.h ---- */
-#define MODE_OLDFILE 1005
-#define MODE_NEWFILE 1006
-#define OFFSET_BEGINNING (-1)
-#define OFFSET_CURRENT   0
-#define OFFSET_END       1
-#define ACCESS_READ  0
-#define ACCESS_WRITE 1
-#define SHARED_LOCK  0
-#define EXCLUSIVE_LOCK 1
-struct FileInfoBlock { LONG fib_DirEntryType; char *fib_FileName; UBYTE dummy[64]; };
-struct DateStamp { LONG ds_Days, ds_Minute, ds_Tick; };
+/* ---- libraries/dos.h ----
+ * The modes, the seek modes, the lock modes, FileInfoBlock, DateStamp
+ * and ERROR_OBJECT_NOT_FOUND come from portable/dos.h, included at the
+ * top. DOS_ERROR and FileHandle have no portable counterpart: DOS_ERROR
+ * is an IFF error code (iff.h defines its own) and FileHandle is only
+ * reachable through BADDR, which the host does not have. */
 #define DOS_ERROR 100
 struct FileHandle { UBYTE *fh_End; };
 
@@ -198,22 +199,15 @@ struct timerequest {
 /* ---- devices/inputevent.h ---- */
 struct InputEvent { UBYTE ie_Class; UBYTE ie_SubClass; UWORD ie_Code; UWORD ie_Qualifier; };
 
-/* ---- libraries/diskfont.h ---- */
-struct TextFont {
-    struct Message tf_Message;
-    UBYTE *tf_ToolWindow;
-    UWORD tf_YSize;
-    WORD  tf_XSize;
-    UWORD tf_Baseline;
-    UWORD tf_LooseSpacing;
-    UWORD tf_PropFont;
-    UWORD tf_Flags;
-    UBYTE tf_ExtData;
-};
-struct TextAttr { UBYTE *ta_Name; UWORD ta_YSize; UBYTE ta_Style; UBYTE ta_Flags; };
-struct TextAttr_stub { char *ta_Name; UWORD ta_YSize; UBYTE ta_Style; UBYTE ta_Flags; };
-struct AvailFonts { UWORD af_Type; struct TextAttr_stub af_Attr; };
-struct AvailFontsHeader { UWORD afh_NumEntries; };
+/* ---- libraries/diskfont.h ----
+ * portable/font.h is included HERE, not at the top with the others:
+ * struct TextFont holds a struct Message by value, as the NDK does, and
+ * struct Message is defined above in terms of Node. TextAttr,
+ * AvailFonts, AvailFontsHeader, FPF_ROMFONT, FPF_DISKFONT, AFF_MEMORY
+ * and AFF_DISK come from it too. The copies that used to live here had
+ * already drifted (AFF_DISK was 0 here, 2 in the value fontinit.c
+ * expects) and TextAttr_stub existed only to dodge that drift. */
+#include "portable/font.h"
 
 /* ---- workbench/startup.h ---- */
 struct WBStartup { struct Message sm_Message; struct MsgPort *sm_ArgList; LONG sm_NumArgs; };
@@ -245,7 +239,6 @@ struct Process { struct Node pr_Node; void *pr_WindowPtr; };
 #define NT_INTERRUPT 1
 #define TOPAZ_SIXTY 8
 #define PRD_DUMPRPORT 1
-#define AFF_DISK 0
 /* ---- devices/printer.h (print.c builds its own IORequest union) ---- */
 struct IOStdReq { struct Message io_Message; UWORD io_Command; };
 struct IODRPReq { struct Node io_Node; struct MsgPort *io_Message; UWORD io_Command; void *io_RastPort; void *io_ColorMap; ULONG io_Modes; WORD io_SrcX, io_SrcY, io_SrcWidth, io_SrcHeight, io_DestCols, io_DestRows; UWORD io_Special; };
@@ -253,19 +246,12 @@ struct IOPrtCmdReq { struct Node io_Node; struct MsgPort *io_Message; UWORD io_C
 
 /* ---- remaining constants referenced by src/ ----
  * Only names portable/display.h does not already define are listed
- * here. Values are the Amiga ones. */
+ * here. Values are the Amiga ones. The font and dos constants
+ * (FPF_ROMFONT, FPF_DISKFONT, AFF_MEMORY, AFF_DISK and
+ * ERROR_OBJECT_NOT_FOUND) come from portable/font.h and portable/dos.h
+ * at the top; the copies that used to be here had drifted, AFF_DISK
+ * being 0 here and 2 in the value fontinit.c expects. */
 #define GADGHBOX    0x0050
-#define FPF_ROMFONT 0x0001
-#define FPF_DISKFONT 0x0002
-#define AFF_MEMORY  1
-#ifndef AFF_DISK
-#define AFF_DISK 2
-#endif
-/* winerror.h defines ERROR_OBJECT_NOT_FOUND as 0x02EE; the Amiga value
- * is what src/ compares against IoErr(), so this is a deliberate
- * redefinition and the warning is expected. */
-#undef ERROR_OBJECT_NOT_FOUND
-#define ERROR_OBJECT_NOT_FOUND 205
 #define COMMWIDTH   4
 #define CHECKWIDTH  4
 #define LOWCOMMWIDTH 4
