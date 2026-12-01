@@ -38,8 +38,8 @@ here. Do not re-audit; the audit is done and referenced below.
 ## Done criteria that apply to every step
 
 - The step's files exist and compile with the command given.
-- `./tools/hostcheck.sh` still reports exactly 2 failures (the known
-  defects) and no new ones.
+- `./tools/hostcheck.sh` still reports exactly 1 failure (`packerf.c`
+  `PackRow`, the known defect) and no new ones.
 - No file under `src/` is modified (`git status --short src/` empty).
 
 ## Steps
@@ -52,7 +52,8 @@ Confirm the starting state.
     ./tools/hostcheck.sh
     git status --short
 
-Done: 2 failures, both named in "Known defects". Nothing else modified.
+Done: 1 failure (`packerf.c` `PackRow`), named in "Known defects".
+Nothing else modified.
 
 ### 2. S3 display, window only
 
@@ -169,7 +170,7 @@ respect:
 - `BYTE`/`WORD` stay guarded in `exec/types.h` by `#ifndef OSAPI_H`.
   That is the other half of the `osapi.h` fix and does not change.
 
-Done: `./tools/hostcheck.sh` still 2 failures; `gcc -c` on every
+Done: `./tools/hostcheck.sh` still 1 failure; `gcc -c` on every
 `compat/portable/*.c` succeeds.
 
 Step 6 is done (commit 1573f0c). `amiga-stubs.h` includes
@@ -311,7 +312,7 @@ allocated although `src/` writes it in `SetXorFgPen`.
 
 Open questions are in `docs/audit/STEP8-REVIEW.md`.
 
-Two follow-ups landed after step 8, both in `compat/` only:
+Four follow-ups landed after step 8, all verified on the host:
 
 - **Quit and menu labels** (commit 4ecb3ec). No menu item was added and
   none was needed: `src/` already has Quit as item 7 of the Picture
@@ -330,16 +331,34 @@ Two follow-ups landed after step 8, both in `compat/` only:
   bit for 111, so the only thing missing was a fourth channel read.
   `bltcon1` and the fill pattern (`curFilPat`) still report and draw
   nothing.
+- **Key code left as the Win32 virtual key** (commit d9ddbf1).
+  `MapVirtualKey(VK, MAPVK_VK_TO_VSC)` looks like the repair for
+  `CharFromKeyCode` (keyjunk.c:75), which indexes `unshChars[]` in raw
+  key order. Measured, it is wrong: PC set-1 and Amiga raw codes are
+  different tables, and on this host A gives 0x1e which `src/` reads as
+  '2', D gives 0x20 read as 'a'. The measurement is recorded at
+  display.c:183-196. Needs a decision, not another guess.
+- **The message pool leak is fixed** (commit 1c4a919), and it was not
+  the leak STEP8-REVIEW.md question 1 describes. `src/` does not fail to
+  reply a message; it replies some TWICE. `CheckForKey` (pane.c:159)
+  replies the message it parked and `DoMessage` (pane.c:428) replies the
+  message it was handed, which is the same block when the parked one is
+  what `PListen` dispatched. A double reply links one block into the
+  free list twice, so two callers share a message and the list grows
+  past `MAX_MSGS` -- which is why the exhaustion report never fired and
+  why every attempt to fix it in `src/` failed. Measured before: 100
+  keystrokes put 147 blocks into a 64-block pool. `ReplyMsg` is now
+  idempotent. After: 0 exhaustions in 200 keystrokes, in 300 keys +
+  300 moves, and in 400 moves. `compat/portable/pool_test.c` and
+  `dupfree_test.c` pin the contract; the latter fails on the previous
+  code with a block handed out twice.
 
-Still open, and the only thing that stops the program being usable:
-**the message pool leak** (STEP8-REVIEW.md question 1). `src/` parks a
-message in `CheckForKey` (pane.c:159) and hands one back from
-`WaitRefrMessage` (pane.c:227) that the caller may never look at.
-Replying on a guess in the portable layer loses events, and both
-guesses were measured and failed (200 keystrokes: 16 and 14
-exhaustions). The fix is guarded blocks in `src/`, which need approval
-per the hard rule; `compat/portable/pool_test.c` pins what the pool does
-guarantee in the meantime.
+The next piece is **`bltcon1` BSH** (`maskblit.c:153`), then the fill
+pattern, then text. `docs/audit/NEXT-SESSION.md` has the detail,
+including why the first two blitter test harnesses produced wrong
+answers: `PortableBlitter()` runs a pending blit, so a harness that
+writes `bltsize` before the other fields runs the previous case's
+pointers with this case's size.
 
 ### 9. Cuts confirmed
 
@@ -352,13 +371,17 @@ Done: a checklist in the commit message, each line marked verified.
 
 | Where | Defect |
 |---|---|
-| `compat/iff/packer.h:30` vs `src/packerf.c:47` | `PackRow` declared `int()`, defined `LONG` |
-| `src/palette.c:287` | `&_TestFont` in a static initializer; C forbids |
+| `compat/iff/packer.h:30` vs `src/packerf.c:47` | `PackRow` declared `int()`, defined `LONG`. The only one `hostcheck` still reports |
 | `src/dpinit.c:98,315,341` | `IntuitionBase` is `long`, passed to `CloseLibrary` |
 | `src/dpinit.c:28-30` | empty-parameter redeclarations of `OpenWindow` `Intuition` `OpenScreen` |
 | `src/mousebut.c:11` | duplicate `extern volatile struct Custom custom;` |
 | 9 files, 48 sites | `__chip` (handled by `compat/fakeos/__chip.h`) |
 | `src/palette.c:149-152` | `MAXBODY` undefined anywhere (stub uses `0xffff`) |
+
+Fixed since the table was written, kept here so the history is not lost:
+`src/palette.c:287` `&_TestFont` in a static initializer (commit
+c41b55d, the missing `0`). That is why `hostcheck` is at 1 failure and
+not 2.
 
 ## v1 cuts (feature absent, file still compiles)
 
