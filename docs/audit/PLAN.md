@@ -311,6 +311,36 @@ allocated although `src/` writes it in `SetXorFgPen`.
 
 Open questions are in `docs/audit/STEP8-REVIEW.md`.
 
+Two follow-ups landed after step 8, both in `compat/` only:
+
+- **Quit and menu labels** (commit 4ecb3ec). No menu item was added and
+  none was needed: `src/` already has Quit as item 7 of the Picture
+  menu (menu.c:83, :125), and `picProc[7]` is `PaneStop` (menu.c:160),
+  the only thing `PListen` breaks on (pane.c:101, :279). What was
+  missing is that nothing reached it. `src/` sets BORDERLESS, so the
+  window now keeps WS_SYSMENU but no caption -- the close box and Alt+F4
+  work -- and all three close paths (WM_CLOSE, VK_F4, WM_SYSCOMMAND
+  SC_CLOSE) post the MENUPICK for `(0 << 5) | 7`, which is that item.
+  `CLOSEWINDOW` is not a quit: `src/` *clears* `stopFlag` on it
+  (pane.c:413). Separately, `BuildMenu` read `SelectFill`, which is the
+  selected-state text and NULL for every item; it reads `ItemFill`, the
+  label. 26 items, 0 blank.
+- **3-source minterms** (commit ac1738a). `ADD_ABC`, `CARRY_ABC` and
+  `POST_CARRY_ABC` need no special case: the minterm byte already has a
+  bit for 111, so the only thing missing was a fourth channel read.
+  `bltcon1` and the fill pattern (`curFilPat`) still report and draw
+  nothing.
+
+Still open, and the only thing that stops the program being usable:
+**the message pool leak** (STEP8-REVIEW.md question 1). `src/` parks a
+message in `CheckForKey` (pane.c:159) and hands one back from
+`WaitRefrMessage` (pane.c:227) that the caller may never look at.
+Replying on a guess in the portable layer loses events, and both
+guesses were measured and failed (200 keystrokes: 16 and 14
+exhaustions). The fix is guarded blocks in `src/`, which need approval
+per the hard rule; `compat/portable/pool_test.c` pins what the pool does
+guarantee in the meantime.
+
 ### 9. Cuts confirmed
 
 Verify each v1 cut returns failure rather than crashing: palette
