@@ -73,20 +73,21 @@
  *     HLineBlt's solid branch (blitops.c:95-104) and the CopyWNotice box.
  *     One plane per bltsize write, FgPen's bit per plane, which is what
  *     the caller's own loop already does.
- *   - one- and two-source minterms, all 256 computed from the minterm
- *     byte rather than special-cased: BltABCD's A-only mask
+ *   - one-, two- and three-source minterms, all 256 computed from the
+ *     minterm byte rather than special-cased: BltABCD's A-only mask
  *     (bitmaps.c:184), MaskBlit's cookie cut (bmob.c:230) and
- *     blitops.c's COPYA all fall out with no extra code.
+ *     blitops.c's COPYA all fall out with no extra code, and so do
+ *     ADD_ABC, CARRY_ABC and POST_CARRY_ABC (blend.c:51-55), which is
+ *     what BlendBM and the smear tool need.
  *   - the row masks: fwmask on the first word of a row, lwmask on the
  *     last, 0xffff between, which is src/'s own masks[] table.
  *
- * Not implemented, reported once on stderr, nothing drawn: three-source
- * minterms (ADD_ABC, CARRY_ABC, POST_CARRY_ABC, so the smear and blend
- * tools), the fill pattern (curFilPat, blitops.c:81), and bltcon1 (the
- * shift/ash MaskBlit uses for an unaligned source). src/ is unchanged
- * and still compiles; those tools draw nothing until the rest of the
- * engine lands. A stub that pretended would be worse: src/ would believe
- * the blend happened.
+ * Not implemented, reported once on stderr, nothing drawn: the fill
+ * pattern (curFilPat, blitops.c:81) and bltcon1 (the shift/ash MaskBlit
+ * uses for an unaligned source). src/ is unchanged and still compiles;
+ * the patterned fill and the unaligned brush dab draw nothing until they
+ * land. A stub that pretended would be worse: src/ would believe the
+ * blend happened.
  *
  * Row order: Amiga plane row 0 is the bottom row and the DIB in
  * display.c is bottom-up, so a plane offset is a plane offset and
@@ -96,20 +97,21 @@
  *     HLineBlt's solid branch (blitops.c:95-104), RectFill and the
  *     CopyWNotice box. One plane per bltsize write, FgPen's bit per
  *     plane, which is what the caller's own loop already does.
- *   - one- and two-source minterms, all 256 computed from the minterm
- *     byte rather than special-cased: BltABCD's A-only mask
+ *   - one-, two- and three-source minterms, all 256 computed from the
+ *     minterm byte rather than special-cased: BltABCD's A-only mask
  *     (bitmaps.c:184), MaskBlit's cookie cut (bmob.c:230) and
- *     blitops.c's COPYA all fall out with no extra code.
+ *     blitops.c's COPYA all fall out with no extra code, and so do
+ *     ADD_ABC, CARRY_ABC and POST_CARRY_ABC (blend.c:51-55), which is
+ *     what BlendBM and the smear tool need.
  *   - the row masks: fwmask on the first word of a row, lwmask on the
  *     last, 0xffff between, which is src/'s own masks[] table.
  *
- * Not implemented, reported once on stderr, nothing drawn: three-source
- * minterms (ADD_ABC, CARRY_ABC, POST_CARRY_ABC, so the smear and blend
- * tools), the fill pattern (curFilPat, blitops.c:81), and bltcon1 (the
- * shift/ash MaskBlit uses for an unaligned source). src/ is unchanged
- * and still compiles; those tools draw nothing until the rest of the
- * engine lands. A stub that pretended would be worse: src/ would believe
- * the blend happened.
+ * Not implemented, reported once on stderr, nothing drawn: the fill
+ * pattern (curFilPat, blitops.c:81) and bltcon1 (the shift/ash MaskBlit
+ * uses for an unaligned source). src/ is unchanged and still compiles;
+ * the patterned fill and the unaligned brush dab draw nothing until they
+ * land. A stub that pretended would be worse: src/ would believe the
+ * blend happened.
  *
  * Row order: Amiga plane row 0 is the bottom row and the DIB in
  * display.c is bottom-up, so a plane offset is a plane offset and
@@ -240,7 +242,6 @@ static void BlitRun(void) {
      * each is reported once rather than drawn wrongly. */
     if (!(con0 & USED)) { BlitFault("D disabled", con0); return; }
     if (gRegs.bltcon1 != 0) { BlitFault("bltcon1 shift/ash", con0); return; }
-    if (useA && useB && useC) { BlitFault("3-source minterm", con0); return; }
 
     /* Constant fill: no source channel, so the value is bdata and the
      * caller's per-plane loop is what makes it a colour. This is
@@ -259,9 +260,17 @@ static void BlitRun(void) {
         return;
     }
 
-    /* One or two sources. The destination is read as well as written,
-     * because the minterm can depend on C; with USEC off, C is the
-     * destination, which is what the Amiga does and what 0xCA needs. */
+    /* One, two or three sources, in one loop. The three-source case is
+     * not special: the minterm byte already has a bit for 111, which is
+     * what ADD_ABC (0x96), CARRY_ABC (0x8e) and POST_CARRY_ABC (0xb2)
+     * all need, so the only thing that was missing was a fourth channel
+     * read. A channel that is not enabled reads as 0, and with USEC off
+     * C is the destination, which is what the hardware does and what
+     * minterm 0xCA needs.
+     *
+     * The destination is read before it is written, so a blit whose
+     * source and destination are the same plane (shade.c:106,
+     * blitops.c:218) uses the old value, as the hardware does. */
     for (r = 0; r < (WORD)rows; r++) {
         UBYTE *drow = gRegs.bltptd + (LONG)r * mdd;
         UBYTE *arow = useA ? (gRegs.bltpta + (LONG)r * mda) : NULL;
@@ -269,7 +278,7 @@ static void BlitRun(void) {
         UBYTE *crow = useC ? (gRegs.bltptc + (LONG)r * mdc) : drow;
         for (i = 0; i <= (WORD)words; i++) {
             UWORD m = (i == 0) ? fw : ((i == (WORD)words) ? lw : 0xffffu);
-            UWORD ai = 0, bi = 0, di, v = 0;
+            UWORD ai = 0, bi = 0, ci, di, v = 0;
             int k;
             if (m == 0) continue;
             di = (UWORD)((crow[i * 2] << 8) | crow[i * 2 + 1]);
@@ -283,12 +292,14 @@ static void BlitRun(void) {
             } else if (useB) {
                 bi = gRegs.bdata;
             }
+            ci = di;
             for (k = 0; k < 16; k++) {
                 UWORD bit = (UWORD)(0x8000u >> k);
                 UBYTE dbit = (di & bit) ? 1u : 0u;
-                UBYTE abit = (ai & bit) ? 1u : 0u;
                 UBYTE bbit = (bi & bit) ? 1u : 0u;
-                if (Minterm(con0, dbit, bbit, abit)) v |= bit;
+                UBYTE abit = (ai & bit) ? 1u : 0u;
+                UBYTE cbit = (ci & bit) ? 1u : 0u;
+                if (Minterm(con0, cbit, bbit, abit)) v |= bit;
             }
             v &= m;
             drow[i * 2]     = (UBYTE)(v >> 8);
