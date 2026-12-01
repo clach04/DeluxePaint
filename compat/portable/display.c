@@ -183,7 +183,18 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         /* src/ reads Class, Code and Qualifier; the Win32 virtual key
          * is the code, and IAddress carries the raw message so a
-         * caller that needs the scan code can recover it. */
+         * caller that needs the scan code can recover it.
+         *
+         * Code is NOT translated to an Amiga raw key code, though
+         * CharFromKeyCode (src/keyjunk.c:75) indexes unshChars[] in
+         * raw-key order. MapVirtualKey(VK, MAPVK_VK_TO_VSC) gives the
+         * PC set-1 scan code, and the two tables are different: on a
+         * PC, A is 0x1e and src/ reads that as '2', D is 0x20 and src/
+         * reads it as 'a'. Measured. So a translation would be a
+         * second keyboard table to keep in step, and a wrong one is
+         * worse than the VK: the VK at least identifies the key. Left
+         * as the VK until the keymap is a decision rather than a guess;
+         * see docs/audit/STEP8-REVIEW.md. */
         if (w != NULL)
             PortablePostEvent(w, RAWKEY, (UWORD)wp, 0,
                               (void *)(ULONG_PTR)lp, w->MouseX, w->MouseY);
