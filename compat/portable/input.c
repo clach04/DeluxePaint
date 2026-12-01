@@ -64,6 +64,27 @@ static struct MsgRec gMsgs[MAX_MSGS];
 static struct MsgRec *gFree = NULL;
 static int  gNMsgs = 0;
 
+/* ReplyMsg must tolerate a message replied twice. src/ can do it:
+ * CheckForKey (src/pane.c:159) replies the message it parked, and
+ * DoMessage (src/pane.c:428) replies the message it was handed -- the
+ * same block, if the parked one is what PListen went on to dispatch.
+ *
+ * A double reply is not a leak, it is corruption: the block is linked
+ * into the free list twice, two callers get the same message, and the
+ * list grows past MAX_MSGS so the exhaustion report never fires.
+ * Measured on the host before this check existed: 100 keystrokes put
+ * 147 blocks back into a 64-block pool, and a block was handed out
+ * twice. So the pool does not trust src/ to reply exactly once.
+ *
+ * A replied block is on the free list, so the test is a walk of it.
+ * MAX_MSGS is 64: the walk is bounded and runs only on ReplyMsg. */
+static BOOL IsFree(const struct MsgRec *rec) {
+    const struct MsgRec *q;
+    for (q = gFree; q != NULL; q = q->next)
+        if (q == rec) return TRUE;
+    return FALSE;
+    }
+
 static struct Process gProcess;
 static ULONG gSignals = 0;
 static ULONG gSigPending = 0;
@@ -305,6 +326,9 @@ void ReplyMsg(struct Message *msg) {
     rec = (struct MsgRec *)msg;
     assert((void *)rec >= (void *)gMsgs &&
            (void *)rec < (void *)(gMsgs + MAX_MSGS));
+    /* Idempotent: a second reply of the same message is src/'s bug, not
+     * a reason to corrupt the pool. See the note above IsFree. */
+    if (IsFree(rec)) return;
     memset(msg, 0, sizeof(*msg));
     rec->next = gFree;
     gFree = rec;
