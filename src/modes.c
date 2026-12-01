@@ -43,7 +43,21 @@ BOOL symON = NO;
 BOOL abortFlag = NO;
 Point bp;
 
+#ifdef PORTABLE_HOST
+/* curob is NULL until UsePen or UseBrush runs (modes.c:82-83), and
+ * neither runs during DPInit: FixUpPen, the only caller of UsePen, is
+ * reached from NewPen and the pen is not installed at startup. The first
+ * mouse move then does mMoveOB -> UpdtSibs, which reads curob->xoffs
+ * (magwin.c:157) and faults. Measured with gdb on the first Enter event,
+ * before any drawing.
+ *
+ * curpenob is the right stand-in: it is the pen object, it is a global
+ * with static storage, and UsePen would have pointed here anyway. The
+ * Amiga build is unchanged. */
+BMOB *curob = &curpenob;
+#else
 BMOB *curob;  
+#endif
 
 /* make a box with the start button point and current point as corners*/
 Box  *BoxFromSM(bx) Box *bx; { BoxTwoPts(bx,sx,sy,mx,my); }

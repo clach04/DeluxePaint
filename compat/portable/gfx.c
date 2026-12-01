@@ -3,6 +3,7 @@
  * PLANEPTR per depth, each Rows * BytesPerRow bytes. Blits are
  * per-pixel on the host; speed is not a v1 goal. */
 #include "portable/gfx.h"
+#include "portable/blitter.h"
 #include <assert.h>
 #include <string.h>
 
@@ -35,6 +36,7 @@ void InitBitMap(struct BitMap *bm, UBYTE depth, WORD width, WORD rows) {
 #define AREA_WORDS 64
 static struct AreaInfo gAreaInfos[MAX_RASTPORTS];
 static WORD gAreaBufs[MAX_RASTPORTS][AREA_WORDS * 2];
+static UWORD gMinterms[MAX_RASTPORTS][8];
 static int gNRastPorts = 0;
 
 void InitRastPort(struct RastPort *rp) {
@@ -47,6 +49,15 @@ void InitRastPort(struct RastPort *rp) {
     else gNRastPorts++;
     InitArea(&gAreaInfos[i], gAreaBufs[i], AREA_WORDS);
     rp->AreaInfo = &gAreaInfos[i];
+    /* The Amiga's RastPort keeps a minterms array, one byte per plane,
+     * and src/ writes it without ever allocating it: SetXorFgPen
+     * (prism.c:317, palette.c:687) does rp->minterms[i] for i in
+     * 0..BitMap->Depth. Nothing in the drop allocates one, so on the
+     * Amiga it was a static the original build carried, the same class
+     * of loss as the five Planes arrays in dpinit.c. 8 is the Depth the
+     * format table allows (fmtMode/MaxDepth) and the array is never read
+     * back by src/, only written, so one per RastPort is enough. */
+    rp->minterms = &gMinterms[i][0];
     }
 
 /* ---- state ---- */
@@ -158,8 +169,16 @@ void DrawImage(struct RastPort *rp, void *image, WORD x, WORD y) {
 /* ---- blits ---- */
 
 void BltClear(void *addr, ULONG size, UBYTE flags) {
+    /* The size is the Amiga's blit size word pair, not a byte count:
+     * (rows << 16) | bytesPerRow, which is what both callers pass
+     * (bitmaps.c:101 ClearBitMap, blitops.c:215). Taken as a byte count
+     * it is 7077892 for a 640x400 5-plane screen and memset runs off the
+     * allocation, which is the SIGSEGV gdb put here. */
+    ULONG rows = (size >> 16) & 0xffffu;
+    ULONG bpr  = size & 0xffffu;
     (void)flags;
-    memset(addr, 0, (size_t)size);
+    if (rows == 0 || bpr == 0) return;
+    memset(addr, 0, (size_t)(rows * bpr));
     }
 
 void BltTemplate(const void *src, WORD srcX, WORD srcMod,
@@ -221,6 +240,11 @@ void ClipBlit(struct RastPort *src, WORD sx, WORD sy,
 
 /* ---- blitter arbitration: single-threaded host, nothing to own ---- */
 
-void WaitBlit(void) {}
+/* WaitBlit is where the portable blitter runs. src/ calls it after every
+ * blit and before it reuses the registers (blitops.c:62, :92,
+ * maskblit.c:106, :155), so running the pending blit here is the same
+ * order the hardware gives: the write to bltsize starts it, the next
+ * WaitBlit is when it is done. portable/blitter.c owns the queue. */
+void WaitBlit(void) { PortableBlitQueue(); }
 void OwnBlitter(void) {}
 void DisownBlitter(void) {}

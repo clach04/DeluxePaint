@@ -150,7 +150,15 @@ void MagUpdate(b) Box *b; {
     }
 
 /*------- b is in Physical coords, in the screen bitmap----*/
+#ifdef PORTABLE_HOST
+/* Prototype form, so the return type is real and not the implicit int a
+ * K&R definition gives. See the note in src/box.c: the callers truncate
+ * the Box* to 32 bits without it. No caller reads a return value, so the
+ * result is discarded; the point is the argument, which arrives whole. */
+void UpdtSibs(Box *b) {
+#else
 UpdtSibs(b) Box *b; {
+#endif
     Box updtBox;
     updtBox = *b;
     if ((usePen!=0)&& ((curIMFlags&NOBR)==0)) { 

@@ -20,7 +20,28 @@ USHORT masks[17] = {
 	0x000f,0x0007,0x0003,0x0001,0000
 	};
 
+#ifdef PORTABLE_HOST
+/* The Amiga blitter is at 0xDFF040; that address is unmapped on the
+ * host, and the 65 `ar->field` writes below are the whole of this
+ * program's drawing, so the first horizontal line faults. PortableBlitter
+ * returns a register file the portable layer owns (compat/portable/
+ * blitter.c): every field write records the value, and the blit runs when
+ * the pending bltsize is drained, which is what WaitBlit does -- and src/
+ * calls WaitBlit immediately after every bltsize store, so the order is
+ * the hardware's.
+ *
+ * `ar` is a macro and not a function because gcc rejects a member access
+ * on a function call result: `ar()->fwmask` with `ar` a function is
+ * "request for member 'fwmask' in something not a structure or union".
+ * The macro puts the call at every access instead, which is the same
+ * thing to the compiler and no change to any of the 65 sites.
+ *
+ * The Amiga build is unchanged: no PORTABLE_HOST, the original line. */
+BlitterRegs *PortableBlitter(void);
+#define ar PortableBlitter()
+#else
 BlitterRegs *ar = (BlitterRegs *)0xDFF040;
+#endif
 
 #define yA  	0xf0
 #define yB	0xcc

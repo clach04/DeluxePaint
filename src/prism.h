@@ -122,6 +122,31 @@ typedef struct { SHORT x,y; } Point;
 typedef struct { SHORT w,h; } Dims;
 typedef struct { SHORT x,y,w,h; } Box;
 
+#ifdef PORTABLE_HOST
+/* MakeBox, BoxTwoPts and BoxThreePts (src/box.c) and UpdtSibs
+ * (src/magwin.c) take or return Box* and no header declares them, so a
+ * caller with no prototype in scope assumes int and the returned Box* is
+ * truncated to 32 bits. Measured on the first mouse move, not inferred:
+ * `mov %eax,%ecx` after `call BoxTwoPts`, then a fault in UpdtSibs on
+ * 0x130e6e50 for a Box at 0x7ff7130e6e50 (gdb + objdump). A 32-bit m68k
+ * pointer survives the truncation, which is why the drop never saw it.
+ *
+ * Declared here because this is the only place the Box typedef is in
+ * scope for every caller: compat/fakeos/graphics/gfxmacros.h is included
+ * from system.h, before this file, and the Box typedef is an UNNAMED
+ * struct, so no forward declaration of it is possible.
+ *
+ * The definitions in src/box.c and src/magwin.c are prototype-form under
+ * PORTABLE_HOST to match. A K&R definition declares `int f()`, which
+ * conflicts with a real prototype, so the guards there are part of the
+ * fix and not optional. The Amiga build keeps the K&R form. */
+Box *MakeBox(Box *bx, int x, int y, int w, int h);
+Box *BoxTwoPts(Box *b, int x1, int y1, int x2, int y2);
+Box *BoxThreePts(Box *b, int x1, int y1, int x2, int y2,
+                 int x3, int y3);
+void UpdtSibs(Box *b);
+#endif
+
 #ifndef GRAPHICS_GFX_H
 #include <graphics/gfx.h>
 #endif

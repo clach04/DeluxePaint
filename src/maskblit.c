@@ -19,7 +19,16 @@
 
 extern SHORT masks[];
 
+#ifdef PORTABLE_HOST
+/* `ar` is the portable blitter, not the Amiga register at 0xDFF040; see
+ * the comment at src/blitops.c:23. The macro is repeated here rather than
+ * shared, because the two files are the only ones that drive the blitter
+ * and neither includes the other. */
+BlitterRegs *PortableBlitter(void);
+#define ar PortableBlitter()
+#else
 extern BlitterRegs *ar;
+#endif
 
 #define yA  	0xf0
 #define yB	0xcc

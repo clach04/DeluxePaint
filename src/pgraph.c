@@ -20,6 +20,13 @@ extern SHORT xShft,yShft;
 struct RastPort *rpStack[NGRSTACK];
 Box clbStack[NGRSTACK];
 struct RastPort *curRP = NULL;
+#ifdef PORTABLE_HOST
+/* The stand-in curRP for the first PushGrDest, which src/ makes with
+ * mainRP still NULL (dpinit.c:272 vs :428). See the comment in
+ * PushGrDest. It is never drawn into: the first real PushGrDest replaces
+ * it, and every field the calls in between touch is a scalar. */
+static struct RastPort gPendingRP;
+#endif
 
 
 Box bigBox = {-1000,-1000, 2000, 2000};
@@ -45,10 +52,18 @@ PushGrDest(rp,clBox) struct RastPort *rp; Box *clBox; {
      * the first push and the line below faults. Recorded as a real
      * ordering defect in PLAN.md; this guard is what keeps the host
      * running until it is decided, and it is inert on the Amiga build.
-     * A NULL RastPort pushes a NULL, and PopGrDest leaves curRP alone
-     * rather than making it NULL, so the first real draw still has a
-     * RastPort to draw into. */
-    canvas.bm = (rp != NULL) ? rp->BitMap : NULL;
+     *
+     * The guard covers curRP, not only canvas.bm, and that is the part
+     * that was missing. Protecting canvas.bm alone left curRP NULL, and
+     * the very next call is SolidPattern -> SetPattern -> SetAfPt(curRP,
+     * ...) (dpinit.c:273, pgraph.c:84), which writes rp->AreaPtrn and
+     * faults. A RastPort that exists but has no BitMap yet is the right
+     * stand-in: every field SetAfPt, SetAPen and SetDrMd touch is a
+     * scalar, and the first real PushGrDest replaces it with the real
+     * mainRP. gPendingRP is that stand-in, one per program, because
+     * InitPGraph runs before any RastPort is current. */
+    if (rp == NULL) rp = &gPendingRP;
+    canvas.bm = rp->BitMap;
 #else
     canvas.bm = rp->BitMap;
 #endif

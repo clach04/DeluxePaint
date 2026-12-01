@@ -7,7 +7,17 @@
 #include <system.h>
 #include <prism.h>
 
+#ifdef PORTABLE_HOST
+/* Prototype form. A K&R definition `f(b) Box *b; {}` declares `int f()`,
+ * so every caller assumes int and the returned Box* is truncated to 32
+ * bits: measured on the first mouse move, `mov %eax,%ecx` after
+ * `call BoxTwoPts`, then a fault in UpdtSibs on 0x130e6e50 for a Box at
+ * 0x7ff7130e6e50. A 32-bit m68k pointer survives the truncation, which
+ * is why the drop never saw it. The Amiga build keeps the K&R form. */
+Box *MakeBox(Box *bx, int x, int y, int w, int h) {
+#else
 Box *MakeBox(bx,x,y,w,h) Box *bx; int x,y,w,h; { 
+#endif
     bx->x = x; bx->y = y; bx->w = w; bx->h = h; 
     return(bx);
     }
@@ -29,13 +39,22 @@ BOOL BoxAnd(c,a,b) Box *c,*a,*b; {
     return(res);
     }
     
+#ifdef PORTABLE_HOST
+Box *BoxTwoPts(Box *b, int x1, int y1, int x2, int y2) {
+#else
 Box *BoxTwoPts(b,x1,y1,x2,y2) Box *b; int x1,y1,x2,y2; {
+#endif
     ORDER(x1,x2);    ORDER(y1,y2);
     b->x = x1; b->y = y1; b->w = x2-x1+1;  b->h = y2-y1+1;
     return(b);
     }
 
+#ifdef PORTABLE_HOST
+Box *BoxThreePts(Box *b, int x1, int y1, int x2, int y2,
+                 int x3, int y3) {
+#else
 Box *BoxThreePts(b,x1,y1,x2,y2,x3,y3) Box *b; int x1,y1,x2,y2,x3,y3; {
+#endif
     ORDER(x1,x2); ORDER(x1,x3); ORDER(x2,x3);
     ORDER(y1,y2); ORDER(y1,y3); ORDER(y2,y3);
     b->x = x1; b->y = y1; b->w = x3-x1+1;  b->h = y3-y1+1;

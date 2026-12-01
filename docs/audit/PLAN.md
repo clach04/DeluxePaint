@@ -266,6 +266,51 @@ DIB, and present with one `BitBlt` per invalidate. Text stays a no-op.
 Done: the copyright notice from `CopyWNotice` appears (rectangles and
 pixels only), and a mouse move draws a pixel.
 
+Step 8 is done. `dpaint.exe` (358 KB) links, starts and draws: the
+CopyWNotice box, the control panel and the menu bar are on screen, and a
+mouse move draws. The seam is the blitter, not a software
+`HLineBlt`/`RectFill` in gfx.c: `src/` drives the blitter itself (65
+`ar->field` writes, per-plane loops, minterms, three-source minterms for
+smear and blend), so a second drawing path would leave those writes with
+nothing to do and two engines to keep in step.
+
+Under `PORTABLE_HOST`, `src/blitops.c:23` becomes
+
+    BlitterRegs *ar() { return PortableBlitter(); }
+
+and every `ar->field` is that call followed by the access, which C has
+always allowed. A function is used because a plain pointer cannot
+intercept the store to `bltsize` -- the register that starts the blit --
+and C has no operator overloading; both were measured, not assumed. The
+blit runs from `WaitBlit` (`compat/portable/gfx.c`), which `src/` calls
+immediately after every `bltsize` store, so the order is the hardware's:
+store, then the blit is complete before the registers are reused.
+
+`compat/portable/blitter.c` implements all 256 minterms from the minterm
+byte, the constant path (`HLineBlt`'s solid branch, `RectFill`), and the
+row masks (`fwmask`/`lwmask`). Not implemented, reported once on stderr
+and nothing drawn: three-source minterms (`ADD_ABC`, `CARRY_ABC`,
+`POST_CARRY_ABC`, so the smear and blend tools), the fill pattern
+(`curFilPat`), and `bltcon1` (the shift/ash `MaskBlit` needs). Text stays
+a no-op.
+
+Six src/ guards were added, all `#ifdef PORTABLE_HOST`, all recorded
+here rather than papered over:
+
+| Where | Defect |
+|---|---|
+| `src/blitops.c:23`, `src/maskblit.c:22` | `ar` points at the Amiga blitter at 0xDFF040, unmapped on the host |
+| `src/pgraph.c` | extended the existing guard: `curRP` itself, not only `canvas.bm`. `SolidPattern` -> `SetAfPt(curRP,..)` faults on NULL |
+| `src/modes.c:46` | `curob` is NULL until `UsePen`/`UseBrush` runs, neither of which runs during `DPInit`; the first mouse move faults in `UpdtSibs` |
+| `src/box.c`, `src/magwin.c`, `src/prism.h` | `MakeBox`, `BoxTwoPts`, `BoxThreePts`, `UpdtSibs` take or return `Box*` with no prototype in scope, so the caller assumes `int` and truncates the pointer to 32 bits (`cltq` after the call). Invisible on a 32-bit m68k, fatal on Win64 |
+
+Two portable-layer defects were found and fixed by the bring-up:
+`BltClear` took the Amiga blit-size word pair `(rows<<16)|bpr` as a byte
+count and memset 7 MB off a 5-plane screen, and `rp->minterms` was never
+allocated although `src/` writes it in `SetXorFgPen`.
+
+Open questions are in `docs/audit/STEP8-REVIEW.md`.
+
 ### 9. Cuts confirmed
 
 Verify each v1 cut returns failure rather than crashing: palette

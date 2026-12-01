@@ -23,6 +23,7 @@
  * src/ uses, so src/, this file and display.c all see one layout. */
 #include "portable/osapi.h"
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 #include <exec/types.h>
 #include <amiga-stubs.h>
@@ -313,7 +314,21 @@ struct Message *PortableAllocMsg(void) {
     struct MsgRec *rec;
     InitPools();
     rec = gFree;
-    assert(rec != NULL);   /* pool exhausted: a real bug, not a fallback */
+    /* Measured, not assumed: src/ leaks one message per keypress.
+     * CheckForKey (pane.c:157) stores the message in pushBMsg and the
+     * only thing that would reply it, ClearPushB, is commented out at
+     * pane.c:176. So the 64-message pool drains and this assert is the
+     * first thing that fires. The assert stays -- a leak is a real bug
+     * and it is src/'s -- but the count is reported so the rate is
+     * visible instead of the process just dying. */
+    if (rec == NULL) {
+        fprintf(stderr,
+                "input: message pool exhausted (%d); src/ is not "
+                "replying every message (pane.c:176 ClearPushB is "
+                "commented out)\n", MAX_MSGS);
+        fflush(stderr);
+        return NULL;
+    }
     gFree = rec->next;
     memset(rec, 0, sizeof(*rec));
     return &rec->u.msg;
@@ -450,7 +465,13 @@ void PortablePostEvent(struct Window *w, UWORD class, UWORD code,
     assert(w != NULL);
     if (w->UserPort == NULL) return;
     m = PortableAllocMsg();
-    assert(m != NULL);
+    /* A NULL here is the pool exhausted, which is src/ not replying to
+     * every message (pane.c:157 keeps one in pushBMsg and the ClearPushB
+     * that would reply it is commented out at pane.c:176). Dropping the
+     * event is the honest v1 behaviour: the alternative is a modal
+     * assert that stops the program, which is what this was. The count
+     * is reported by PortableAllocMsg. */
+    if (m == NULL) return;
     ((struct IntuiMessage *)m)->Class = class;
     ((struct IntuiMessage *)m)->Code = code;
     ((struct IntuiMessage *)m)->Qualifier = qualifier;

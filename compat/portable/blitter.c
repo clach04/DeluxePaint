@@ -1,0 +1,321 @@
+/* Portable layer, step 8: the Amiga blitter, on the host.
+ *
+ * src/blitops.c:23 sets `BlitterRegs *ar = (BlitterRegs *)0xDFF040` and
+ * 65 `ar->field = value` writes in blitops.c and maskblit.c are the whole
+ * of src/'s drawing. 0xDFF040 is unmapped here, so the first horizontal
+ * line faults.
+ *
+ * Under PORTABLE_HOST that line becomes
+ *
+ *     #define ar PortableBlitter()
+ *
+ * with `BlitterRegs *PortableBlitter(void)` in this file. Every one of the
+ * 65 `ar->field` sites then reads as `PortableBlitter()->field`, which C
+ * has always allowed, so no site changes. `ar` is a macro and not a
+ * function definition because gcc rejects a member access on a function
+ * call result outright -- `ar()->fwmask` with `ar` a function is "request
+ * for member in something not a structure or union", which was measured,
+ * not assumed.
+ *
+ * The macro is the whole trick: it puts a call at every register access,
+ * so the blit can run from C with no change to src/. C++ has operator
+ * overloading for this; C has the preprocessor.
+ *
+ * WHEN THE BLIT RUNS
+ *
+ * bltsize is the register that starts a blit on the Amiga, and a store
+ * through a pointer cannot be intercepted in C. So the blit runs when the
+ * pending bltsize is drained, and src/ drains it itself: every caller
+ * calls WaitBlit immediately after the bltsize store -- blitops.c:98 and
+ * :106 inside the per-plane loop, :153 after the second loop,
+ * maskblit.c:139 and :156 -- and WaitBlit is PortableBlitQueue. The order
+ * is therefore the hardware's: the store, then the blit is complete
+ * before src/ reuses the registers.
+ *
+ * Deferring to the trailing WaitBlit alone would be wrong, and this is
+ * the reason the drain is at every WaitBlit and not only the last. src/
+ * writes bltsize once per plane and rewrites bltptc and bltptd inside
+ * that loop (blitops.c:95-104):
+ *
+ *     for (i = 0; i < dbm->Depth; i++) {
+ *         WaitBlit();
+ *         ar->bdata = ...;  ar->bltptc = dbm->Planes[i] + offset;
+ *         ar->bltptd = dbm->Planes[i] + offset;
+ *         ar->bltsize = blsize; }
+ *     WaitBlit();
+ *
+ * A blit deferred to the WaitBlit after the loop would run once, with the
+ * last plane's pointers, over a region the caller believes was painted
+ * once per plane. One blit per store, in the order src/ writes them, is
+ * what the hardware does.
+ *
+ * The register file's TYPE is src/'s (src/prism.h:385), declared in
+ * blitterregs.h and in no portable header, and `volatile` is src/'s own
+ * (commit d4e3ca3: the writes must reach the chip in program order,
+ * bltsize last). src/ never reads a register back, so nothing here
+ * depends on a read.
+ *
+ * blitterregs.h is a .c-local header, not a portable one, and
+ * deliberately so: hostcheck (tools/hostcheck.sh) compiles the src and
+ * compat top-level C files only, and nothing under compat/portable/ is in
+ * that set, so this file may include windows.h via osapi.h and may name
+ * BlitterRegs. A portable HEADER may do neither, which is why
+ * portable/blitter.h returns void * and never mentions the type.
+ *
+ * The layout in blitterregs.h is src/prism.h:385, field for field.
+ * src/blitregs.h:3 has a second copy, included by nothing; the static
+ * asserts at the bottom of this file fail the build if src/'s copy moves.
+ *
+ * Scope, deliberately the minimum that meets step 8's done-criteria --
+ * the CopyWNotice rectangle, and a mouse move drawing a pixel:
+ *
+ *   - the constant path: USED with no source channel enabled, which is
+ *     HLineBlt's solid branch (blitops.c:95-104) and the CopyWNotice box.
+ *     One plane per bltsize write, FgPen's bit per plane, which is what
+ *     the caller's own loop already does.
+ *   - one- and two-source minterms, all 256 computed from the minterm
+ *     byte rather than special-cased: BltABCD's A-only mask
+ *     (bitmaps.c:184), MaskBlit's cookie cut (bmob.c:230) and
+ *     blitops.c's COPYA all fall out with no extra code.
+ *   - the row masks: fwmask on the first word of a row, lwmask on the
+ *     last, 0xffff between, which is src/'s own masks[] table.
+ *
+ * Not implemented, reported once on stderr, nothing drawn: three-source
+ * minterms (ADD_ABC, CARRY_ABC, POST_CARRY_ABC, so the smear and blend
+ * tools), the fill pattern (curFilPat, blitops.c:81), and bltcon1 (the
+ * shift/ash MaskBlit uses for an unaligned source). src/ is unchanged
+ * and still compiles; those tools draw nothing until the rest of the
+ * engine lands. A stub that pretended would be worse: src/ would believe
+ * the blend happened.
+ *
+ * Row order: Amiga plane row 0 is the bottom row and the DIB in
+ * display.c is bottom-up, so a plane offset is a plane offset and
+ * nothing flips here. See the note in PresentWindow.
+ *
+ *   - the constant path: USED with no source channel enabled, which is
+ *     HLineBlt's solid branch (blitops.c:95-104), RectFill and the
+ *     CopyWNotice box. One plane per bltsize write, FgPen's bit per
+ *     plane, which is what the caller's own loop already does.
+ *   - one- and two-source minterms, all 256 computed from the minterm
+ *     byte rather than special-cased: BltABCD's A-only mask
+ *     (bitmaps.c:184), MaskBlit's cookie cut (bmob.c:230) and
+ *     blitops.c's COPYA all fall out with no extra code.
+ *   - the row masks: fwmask on the first word of a row, lwmask on the
+ *     last, 0xffff between, which is src/'s own masks[] table.
+ *
+ * Not implemented, reported once on stderr, nothing drawn: three-source
+ * minterms (ADD_ABC, CARRY_ABC, POST_CARRY_ABC, so the smear and blend
+ * tools), the fill pattern (curFilPat, blitops.c:81), and bltcon1 (the
+ * shift/ash MaskBlit uses for an unaligned source). src/ is unchanged
+ * and still compiles; those tools draw nothing until the rest of the
+ * engine lands. A stub that pretended would be worse: src/ would believe
+ * the blend happened.
+ *
+ * Row order: Amiga plane row 0 is the bottom row and the DIB in
+ * display.c is bottom-up, so a plane offset is a plane offset and
+ * nothing flips here. See the note in PresentWindow.
+ *
+ * No Win32 type appears in portable/blitter.h: hostcheck force-includes
+ * amiga-stubs.h into every src/ file and does not include windows.h. */
+#include "portable/osapi.h"
+#include <assert.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <exec/types.h>
+#include "portable/blitter.h"
+#include "portable/blitterregs.h"
+
+/* The four channel enables. The minterm is the low byte of bltcon0. */
+#define USEA 0x0800
+#define USEB 0x0400
+#define USEC 0x0200
+#define USED 0x0100
+
+static BlitterRegs gRegs;
+
+/* Set once, so a fault is reported once per program rather than once per
+ * pixel: a blit that faults is usually inside a loop over 400 lines. */
+static BOOL gFaulted = FALSE;
+
+static void BlitRun(void);
+static void BlitFault(const char *what, UWORD con0);
+
+/* ---- the seam src/ writes through ----
+ * Under PORTABLE_HOST `ar` is a macro for this call (src/blitops.c:23),
+ * so every `ar->field` is this call followed by the access. The blit runs
+ * when the pending bltsize is drained, which is WaitBlit -- src/ calls it
+ * immediately after every bltsize store (blitops.c:98, :106, :153,
+ * maskblit.c:139, :156), so the order is the hardware's: store, then the
+ * blit is done before src/ reuses the registers.
+ *
+ * The call itself only runs a blit that is still pending from an earlier
+ * store whose WaitBlit has not happened yet. That is the safe side: a
+ * blit that runs twice would paint twice, and a blit that runs late would
+ * paint the next plane's region, so pending is drained at both points. */
+void *PortableBlitter(void) {
+    if (getenv("DPTRACE") != NULL) {
+        fprintf(stderr, "ar-> size=%04x con0=%04x\n",
+                (unsigned)gRegs.bltsize, (unsigned)gRegs.bltcon0);
+        fflush(stderr);
+    }
+    if (gRegs.bltsize != 0) {
+        /* A blit whose destination or source is outside the plane src/
+         * gave it is a bug in src/, not something to clamp: it would
+         * paint over another allocation and the picture would be wrong
+         * with no report. Reported once, nothing drawn. */
+        if (gRegs.bltptd == NULL) {
+            BlitFault("NULL destination", gRegs.bltcon0);
+            gRegs.bltsize = 0;
+            return (void *)&gRegs;
+        }
+        BlitRun();
+    }
+    return (void *)&gRegs;
+}
+
+/* ---- the minterm ----
+ * The Amiga minterm is 8 bits, one per combination of C,B,A. Bit 7 is
+ * 111, bit 0 is 000. Computed from the byte rather than special-cased,
+ * so all 256 are available and none is a second description of the
+ * truth. A channel that is not enabled reads as 0, which is what the
+ * hardware does. */
+static UBYTE Minterm(UWORD con0, UBYTE c, UBYTE b, UBYTE a) {
+    UWORD idx;
+    if (!(con0 & USEC)) c = 0;
+    if (!(con0 & USEB)) b = 0;
+    if (!(con0 & USEA)) a = 0;
+    idx = (UWORD)((c ? 4u : 0u) | (b ? 2u : 0u) | (a ? 1u : 0u));
+    return (UBYTE)((con0 >> idx) & 1u);
+}
+
+static void BlitFault(const char *what, UWORD con0) {
+    if (gFaulted) return;
+    gFaulted = TRUE;
+    fprintf(stderr, "blitter: %s (bltcon0=%04x); nothing drawn\n",
+            what, (unsigned)con0);
+    fflush(stderr);
+}
+
+/* ---- one blit ----
+ * bltsize is (height << 6) | (words - 1): the low 6 bits are the height
+ * minus one, the rest the width in words minus one. Both come off the
+ * register, not off src/'s locals, because the register is the only
+ * thing all three callers agree on.
+ *
+ * A word is two bytes, most significant first, which is the Amiga's
+ * big-endian word order and the order src/'s masks[] table assumes
+ * (blitops.c:16, 0xffff down to 0x0001). */
+static void BlitRun(void) {
+    UWORD con0 = gRegs.bltcon0;
+    UWORD size = gRegs.bltsize;
+    UWORD words = (UWORD)((size >> 6) & 0x03ffu);   /* words - 1 */
+    UWORD rows  = (UWORD)((size & 0x003fu) + 1u);
+    UWORD fw = gRegs.fwmask;
+    UWORD lw = gRegs.lwmask;
+    LONG mda = gRegs.bltmda;
+    LONG mdb = gRegs.bltmdb;
+    LONG mdc = gRegs.bltmdc;
+    LONG mdd = gRegs.bltmdd;
+    UBYTE useA, useB, useC;
+    WORD r, i;
+
+    if (size == 0) return;
+
+    useA = (con0 & USEA) ? 1u : 0u;
+    useB = (con0 & USEB) ? 1u : 0u;
+    useC = (con0 & USEC) ? 1u : 0u;
+
+    /* Step 8 scope. Each of these is a real feature src/ calls, and
+     * each is reported once rather than drawn wrongly. */
+    if (!(con0 & USED)) { BlitFault("D disabled", con0); return; }
+    if (gRegs.bltcon1 != 0) { BlitFault("bltcon1 shift/ash", con0); return; }
+    if (useA && useB && useC) { BlitFault("3-source minterm", con0); return; }
+
+    /* Constant fill: no source channel, so the value is bdata and the
+     * caller's per-plane loop is what makes it a colour. This is
+     * RectFill and HLineBlt's solid path. */
+    if (!useA && !useB && !useC) {
+        UWORD b = gRegs.bdata;
+        for (r = 0; r < (WORD)rows; r++) {
+            UBYTE *row = gRegs.bltptd + (LONG)r * mdd;
+            for (i = 0; i <= (WORD)words; i++) {
+                UWORD m = (i == 0) ? fw : ((i == (WORD)words) ? lw : 0xffffu);
+                UWORD v = (b & 1u) ? m : 0u;
+                row[i * 2]     = (UBYTE)(v >> 8);
+                row[i * 2 + 1] = (UBYTE)(v & 0xffu);
+            }
+        }
+        return;
+    }
+
+    /* One or two sources. The destination is read as well as written,
+     * because the minterm can depend on C; with USEC off, C is the
+     * destination, which is what the Amiga does and what 0xCA needs. */
+    for (r = 0; r < (WORD)rows; r++) {
+        UBYTE *drow = gRegs.bltptd + (LONG)r * mdd;
+        UBYTE *arow = useA ? (gRegs.bltpta + (LONG)r * mda) : NULL;
+        UBYTE *brow = useB ? (gRegs.bltptb + (LONG)r * mdb) : NULL;
+        UBYTE *crow = useC ? (gRegs.bltptc + (LONG)r * mdc) : drow;
+        for (i = 0; i <= (WORD)words; i++) {
+            UWORD m = (i == 0) ? fw : ((i == (WORD)words) ? lw : 0xffffu);
+            UWORD ai = 0, bi = 0, di, v = 0;
+            int k;
+            if (m == 0) continue;
+            di = (UWORD)((crow[i * 2] << 8) | crow[i * 2 + 1]);
+            if (arow) {
+                ai = (UWORD)((arow[i * 2] << 8) | arow[i * 2 + 1]);
+            } else if (useA) {
+                ai = gRegs.adata;
+            }
+            if (brow) {
+                bi = (UWORD)((brow[i * 2] << 8) | brow[i * 2 + 1]);
+            } else if (useB) {
+                bi = gRegs.bdata;
+            }
+            for (k = 0; k < 16; k++) {
+                UWORD bit = (UWORD)(0x8000u >> k);
+                UBYTE dbit = (di & bit) ? 1u : 0u;
+                UBYTE abit = (ai & bit) ? 1u : 0u;
+                UBYTE bbit = (bi & bit) ? 1u : 0u;
+                if (Minterm(con0, dbit, bbit, abit)) v |= bit;
+            }
+            v &= m;
+            drow[i * 2]     = (UBYTE)(v >> 8);
+            drow[i * 2 + 1] = (UBYTE)(v & 0xffu);
+        }
+    }
+}
+
+/* PortableBlitQueue is the explicit entry point for a caller that wants
+ * the pending blit to run now. Nothing calls it yet -- the bltsize store
+ * is the trigger -- and it stays because WaitBlit is the natural second
+ * caller if a later step has to synchronise. A seam with no caller is a
+ * dead reference, so this one is here rather than in the header alone. */
+void PortableBlitQueue(void) {
+    if (getenv("DPTRACE") != NULL) {
+        fprintf(stderr, "blitq size=%04x con0=%04x\n",
+                (unsigned)gRegs.bltsize, (unsigned)gRegs.bltcon0);
+        fflush(stderr);
+    }
+    if (gRegs.bltsize != 0) {
+        BlitRun();
+        /* Cleared so a second WaitBlit with no new store cannot paint
+         * the same region twice. src/ rewrites every field it uses
+         * before the next blit, so nothing else needs clearing. */
+        gRegs.bltsize = 0;
+    }
+}
+
+/* ---- the layout, checked ----
+ * src/prism.h:385 is the authority. These fail the build, not a blit, if
+ * the two ever disagree. */
+#define OFF(f) ((int)(offsetof(BlitterRegs, f) / 2))
+#if defined(__GNUC__)
+_Static_assert(sizeof(BlitterRegs) == 36 * 2, "BlitterRegs size moved");
+_Static_assert(OFF(bltcon0) == 0,  "bltcon0 moved");
+_Static_assert(OFF(bltptc)  == 4,  "bltptc moved");
+_Static_assert(OFF(bltsize) == 20, "bltsize moved");
+_Static_assert(OFF(bltmdc)  == 24, "bltmdc moved");
+_Static_assert(OFF(bdata)   == 33, "bdata moved");
+_Static_assert(OFF(adata)   == 34, "adata moved");
+#endif
