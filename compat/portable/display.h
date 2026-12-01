@@ -80,6 +80,12 @@
 #define MENUNUM(code)  (((code) >> MENU_BITS) & MENU_ITEM_MASK)
 #define SUBNUM(code)   ((code) >> (MENU_BITS * 2))
 
+/* The Project menu's Quit item, as src/ numbers it: menu 0, item 7
+ * (src/menu.c:125, MIInit(NULL,&itQuit) is the 8th entry in picMI).
+ * The close box posts this so src/ takes its own PaneStop path; see
+ * WM_CLOSE in display.c. */
+#define QUIT_MENU_ITEM 7
+
 #define SELECTDOWN     0x0001
 #define SELECTUP       0x0002
 #define GADGIMMEDIATE  0x0001

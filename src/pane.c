@@ -159,6 +159,19 @@ struct IntuiMessage *GetPushBMsg() {
 LONG CheckForKey() {
     struct IntuiMessage *message;
     LONG class,code;
+#ifdef PORTABLE_HOST
+    /* CheckForKey parks the message it took in pushBMsg, and only getch
+     * (pane.c:196) replies it. kbhit and AbortKeyHit call this and never
+     * consume, so every call parked one message and the 64-message pool
+     * in compat/portable/input.c drained -- measured on the host, and
+     * the reason input stopped responding after ~64 events.
+     *
+     * The fix is the drop's own ClearPushB (pane.c:174), commented out
+     * in the release: a message already parked is replied before another
+     * is taken, so at most one is ever held. The Amiga build is
+     * unchanged. */
+    if (pushBMsg != NULL) { ReplyMsg(pushBMsg); pushBMsg = NULL; }
+#endif
     message = GetPushBMsg();
     if (message==NULL) return(-1);
     class = message->Class; 

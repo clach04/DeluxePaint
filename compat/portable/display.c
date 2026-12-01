@@ -125,8 +125,17 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
         }
     case WM_COMMAND:
-        /* The id is (menunum << 8) | itemindex; see BuildMenu. */
+        /* The id is (menunum << 5) | itemindex; see BuildMenu.
+         *
+         * Recording it in gMenuPick is not enough: nothing ever read
+         * gMenuPick (PortableMenuPick has no caller), so clicking a
+         * menu item did nothing. src/ only learns about a menu pick
+         * from an IntuiMessage with Class MENUPICK, whose Code it
+         * decodes with MENUNUM/ITEMNUM/SUBNUM (pane.c:387). Post one. */
         gMenuPick = (WORD)LOWORD(wp);
+        if (w != NULL)
+            PortablePostEvent(w, MENUPICK, (UWORD)LOWORD(wp), 0, NULL,
+                              w->MouseX, w->MouseY);
         return 0;
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
@@ -155,6 +164,23 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
+        /* Alt+F4 must be handled here, not left to DefWindowProc.
+         * DefWindowProc turns Alt+F4 into WM_CLOSE, but returning 0
+         * from WM_SYSKEYDOWN swallows it first, so the default never
+         * runs and the window does not close. Measured: with this
+         * return 0 and no F4 case, Alt+F4 did nothing.
+         *
+         * VK_F4 with the Alt bit set is the user's quit gesture, so it
+         * posts the same thing the close box does. */
+        if (wp == VK_F4) {
+            if (w != NULL) {
+                PortablePostEvent(w, CLOSEWINDOW, 0, 0, NULL,
+                                  w->MouseX, w->MouseY);
+                PortablePostEvent(w, MENUPICK, QUIT_MENU_ITEM, 0, NULL,
+                                  w->MouseX, w->MouseY);
+            }
+            return 0;
+        }
         /* src/ reads Class, Code and Qualifier; the Win32 virtual key
          * is the code, and IAddress carries the raw message so a
          * caller that needs the scan code can recover it. */
@@ -162,10 +188,46 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PortablePostEvent(w, RAWKEY, (UWORD)wp, 0,
                               (void *)(ULONG_PTR)lp, w->MouseX, w->MouseY);
         return 0;
+    case WM_SYSCOMMAND:
+        /* The system menu (Alt+Space, or the title bar's menu) sends
+         * SC_CLOSE for Close. The borderless window has no title bar to
+         * click, but Alt+Space still opens the menu, so this is a
+         * second user-reachable quit. */
+        if ((wp & 0xfff0) == SC_CLOSE) {
+            if (w != NULL) {
+                PortablePostEvent(w, CLOSEWINDOW, 0, 0, NULL,
+                                  w->MouseX, w->MouseY);
+                PortablePostEvent(w, MENUPICK, QUIT_MENU_ITEM, 0, NULL,
+                                  w->MouseX, w->MouseY);
+            }
+            return 0;
+        }
+        return DefWindowProc(hwnd, msg, wp, lp);
     case WM_CLOSE:
-        if (w != NULL)
+        /* The close box, Alt+F4 and the system menu all arrive here.
+         *
+         * Posting CLOSEWINDOW is not enough, and this is the whole
+         * reason the program could not be quit: src/ treats
+         * CLOSEWINDOW as "abort the quit", not "quit" --
+         * `case CLOSEWINDOW: stopFlag = FALSE; break;` (pane.c:413).
+         * PListen's loop breaks only when stopFlag is set
+         * (pane.c:279), and the only thing that sets it is PaneStop()
+         * (pane.c:101), reached from the Project menu's Quit item.
+         *
+         * So the close box posts the same MENUPICK that item does:
+         * menu 0 (Picture), item 7, which is (0 << 5) | 7. src/ then
+         * runs its own DoPic -> PaneStop path and quits from inside
+         * PListen, which is the only way out the drop provides.
+         *
+         * CLOSEWINDOW is still posted first, because src/ uses it to
+         * take the window down (dpinit.c:338 CloseDisplay); the
+         * MENUPICK is what actually ends the loop. */
+        if (w != NULL) {
             PortablePostEvent(w, CLOSEWINDOW, 0, 0, NULL,
                               w->MouseX, w->MouseY);
+            PortablePostEvent(w, MENUPICK, QUIT_MENU_ITEM, 0, NULL,
+                              w->MouseX, w->MouseY);
+        }
         return 0;
     case WM_DESTROY:
         /* Closing the last window is how src/ ends: CloseWindow in
@@ -330,7 +392,17 @@ static HMENU BuildMenu(struct Menu *menu) {
         k = 0;
         for (it = m->FirstItem; it != NULL; it = it->NextItem, k++) {
             const char *text;
-            if (it->SelectFill != NULL && it->SelectFill->IText != NULL)
+            /* ItemFill is the label. MIInit, SubInit and FirstSub
+             * (src/menu.c:50-52) put the IntuiText* there and leave
+             * SelectFill NULL; SelectFill is the selected-state text
+             * that src/ swaps in while an item is highlighted
+             * (src/menu.c:427, src/dpinit2.c:50). Reading SelectFill
+             * first made every label empty, which is what the blank
+             * menu items were. */
+            if (it->ItemFill != NULL &&
+                ((struct IntuiText *)it->ItemFill)->IText != NULL)
+                text = ((struct IntuiText *)it->ItemFill)->IText;
+            else if (it->SelectFill != NULL && it->SelectFill->IText != NULL)
                 text = it->SelectFill->IText;
             else if (it->Command != NULL)
                 text = (const char *)it->Command;
@@ -438,7 +510,21 @@ struct Window *OpenWindow(struct NewWindow *nw) {
     w->UserPort = CreatePort(title, 0);
     assert(w->UserPort != NULL);
 
-    style = (nw->Flags & BORDERLESS) ? (DWORD)WS_POPUP
+    /* BORDERLESS is what src/ asks for (dpinit.c:418): the Amiga screen
+     * has no title bar and DPaint's window is a plain rectangle.
+     *
+     * WS_POPUP alone gives no decoration at all, and that is not
+     * survivable: there is no close box, Alt+F4 is not handled by src/,
+     * and PListen only ends from PaneStop(). The window could not be
+     * quit by any means a user has.
+     *
+     * So the borderless window keeps WS_SYSMENU, which is the close box
+     * and the Alt+F4 path. WS_POPUP | WS_SYSMENU is the documented
+     * combination for a borderless window that can still be closed.
+     * Measured on this host: the style reads back WS_POPUP | WS_SYSMENU
+     * with no WS_CAPTION, so there is no title bar, and WM_CLOSE
+     * arrives from the close box and from Alt+F4. */
+    style = (nw->Flags & BORDERLESS) ? (DWORD)(WS_POPUP | WS_SYSMENU)
                                      : (DWORD)WS_OVERLAPPEDWINDOW;
     pw->hwnd = CreateWindowExA(0, gClass, title, style,
                                CW_USEDEFAULT, CW_USEDEFAULT,

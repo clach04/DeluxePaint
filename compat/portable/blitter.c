@@ -49,20 +49,20 @@
  * once per plane. One blit per store, in the order src/ writes them, is
  * what the hardware does.
  *
- * The register file's TYPE is src/'s (src/prism.h:385), declared in
- * blitterregs.h and in no portable header, and `volatile` is src/'s own
- * (commit d4e3ca3: the writes must reach the chip in program order,
- * bltsize last). src/ never reads a register back, so nothing here
- * depends on a read.
+ * The register file's TYPE is src/'s (src/prism.h:385), declared in this
+ * file and in no portable header, and `volatile` is src/'s own (commit
+ * d4e3ca3: the writes must reach the chip in program order, bltsize
+ * last). src/ never reads a register back, so nothing here depends on a
+ * read.
  *
- * blitterregs.h is a .c-local header, not a portable one, and
+ * The type is declared here and not in a portable header, and
  * deliberately so: hostcheck (tools/hostcheck.sh) compiles the src and
  * compat top-level C files only, and nothing under compat/portable/ is in
  * that set, so this file may include windows.h via osapi.h and may name
  * BlitterRegs. A portable HEADER may do neither, which is why
  * portable/blitter.h returns void * and never mentions the type.
  *
- * The layout in blitterregs.h is src/prism.h:385, field for field.
+ * The layout is src/prism.h:385, field for field.
  * src/blitregs.h:3 has a second copy, included by nothing; the static
  * asserts at the bottom of this file fail the build if src/'s copy moves.
  *
@@ -123,13 +123,24 @@
 #include <stdio.h>
 #include <exec/types.h>
 #include "portable/blitter.h"
-#include "portable/blitterregs.h"
 
 /* The four channel enables. The minterm is the low byte of bltcon0. */
 #define USEA 0x0800
 #define USEB 0x0400
 #define USEC 0x0200
 #define USED 0x0100
+
+/* src/prism.h:385, field for field. `volatile` is src/'s own (commit
+ * d4e3ca3). The static asserts at the bottom check the offsets. */
+typedef volatile struct {
+    USHORT bltcon0, bltcon1, fwmask, lwmask;
+    UBYTE *bltptc, *bltptb, *bltpta, *bltptd;
+    USHORT bltsize;
+    SHORT ioskip2[3];
+    SHORT bltmdc, bltmdb, bltmda, bltmdd;
+    SHORT ioskip3[4];
+    USHORT cdata, bdata, adata;
+    } BlitterRegs;
 
 static BlitterRegs gRegs;
 
