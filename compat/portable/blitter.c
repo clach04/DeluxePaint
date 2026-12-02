@@ -81,37 +81,31 @@
  *     what BlendBM and the smear tool need.
  *   - the row masks: fwmask on the first word of a row, lwmask on the
  *     last, 0xffff between, which is src/'s own masks[] table.
+ *   - bltcon1 BSH: the barrel shift MaskBlit needs for a brush dab at an
+ *     unaligned x (maskblit.c:153 writes `ash = shift << 12`, so BSH is
+ *     the high nibble and the low nibble is always 0). B is shifted left
+ *     by BSH and the low BSH bits come from the NEXT word of the same B
+ *     row, which is what the hardware's barrel shifter does. The low
+ *     BSH bits are taken from the next word and the word count is NOT
+ *     widened, because src/ sizes the blit without the extra word
+ *     (maskblit.c:139 bytWidth = MAX(sBytes,dBytes), :155 bltsize is
+ *     bytWidth>>1). The next word is therefore read and not written:
+ *     the destination is only ever `words` words wide, so nothing is
+ *     painted past the row src/ asked for. The low BSH bits at the last
+ *     word are therefore whatever the source plane holds there, which is
+ *     what the hardware would have shifted in. The read cannot start
+ *     before the plane: the only MaskBlit call with soffset == 0 has
+ *     sx == dx, hence shift == 0 and BSH == 0 (maskblit.c:107, :137), so
+ *     an unaligned blit always has at least one word of source before
+ *     it.
+ *   - the row deltas bltmda/b/c/d are BYTE counts, as src/ writes them
+ *     (BytesPerRow - bytes, blitops.c:89, maskblit.c:141-144). Step 8
+ *     used them as word strides, which is only invisible at one row.
  *
  * Not implemented, reported once on stderr, nothing drawn: the fill
- * pattern (curFilPat, blitops.c:81) and bltcon1 (the shift/ash MaskBlit
- * uses for an unaligned source). src/ is unchanged and still compiles;
- * the patterned fill and the unaligned brush dab draw nothing until they
- * land. A stub that pretended would be worse: src/ would believe the
- * blend happened.
- *
- * Row order: Amiga plane row 0 is the bottom row and the DIB in
- * display.c is bottom-up, so a plane offset is a plane offset and
- * nothing flips here. See the note in PresentWindow.
- *
- *   - the constant path: USED with no source channel enabled, which is
- *     HLineBlt's solid branch (blitops.c:95-104), RectFill and the
- *     CopyWNotice box. One plane per bltsize write, FgPen's bit per
- *     plane, which is what the caller's own loop already does.
- *   - one-, two- and three-source minterms, all 256 computed from the
- *     minterm byte rather than special-cased: BltABCD's A-only mask
- *     (bitmaps.c:184), MaskBlit's cookie cut (bmob.c:230) and
- *     blitops.c's COPYA all fall out with no extra code, and so do
- *     ADD_ABC, CARRY_ABC and POST_CARRY_ABC (blend.c:51-55), which is
- *     what BlendBM and the smear tool need.
- *   - the row masks: fwmask on the first word of a row, lwmask on the
- *     last, 0xffff between, which is src/'s own masks[] table.
- *
- * Not implemented, reported once on stderr, nothing drawn: the fill
- * pattern (curFilPat, blitops.c:81) and bltcon1 (the shift/ash MaskBlit
- * uses for an unaligned source). src/ is unchanged and still compiles;
- * the patterned fill and the unaligned brush dab draw nothing until they
- * land. A stub that pretended would be worse: src/ would believe the
- * blend happened.
+ * pattern (curFilPat, blitops.c:81). src/ is unchanged and still
+ * compiles; the patterned fill draws nothing until it lands. A stub
+ * that pretended would be worse: src/ would believe the fill happened.
  *
  * Row order: Amiga plane row 0 is the bottom row and the DIB in
  * display.c is bottom-up, so a plane offset is a plane offset and
@@ -152,6 +146,7 @@ static BOOL gFaulted = FALSE;
 
 static void BlitRun(void);
 static void BlitFault(const char *what, UWORD con0);
+static void BlitShiftFault(const char *what, UWORD con1);
 
 /* ---- the seam src/ writes through ----
  * Under PORTABLE_HOST `ar` is a macro for this call (src/blitops.c:23),
@@ -182,6 +177,13 @@ void *PortableBlitter(void) {
             return (void *)&gRegs;
         }
         BlitRun();
+        /* Cleared here as well as in PortableBlitQueue. src/ calls
+         * WaitBlit immediately after every bltsize store (blitops.c:98,
+         * :106, :153, maskblit.c:139, :156), so the drain usually
+         * happens through this call and the blit must not still be
+         * pending when the trailing WaitBlit arrives: that would paint
+         * the same region twice. */
+        gRegs.bltsize = 0;
     }
     return (void *)&gRegs;
 }
@@ -209,6 +211,17 @@ static void BlitFault(const char *what, UWORD con0) {
     fflush(stderr);
 }
 
+/* bltcon1 faults are reported separately from bltcon0 faults so the two
+ * can be told apart on stderr: a shift fault is a barrel-shifter
+ * precondition, not a minterm. */
+static void BlitShiftFault(const char *what, UWORD con1) {
+    if (gFaulted) return;
+    gFaulted = TRUE;
+    fprintf(stderr, "blitter: %s (bltcon1=%04x); nothing drawn\n",
+            what, (unsigned)con1);
+    fflush(stderr);
+}
+
 /* ---- one blit ----
  * bltsize is (height << 6) | (words - 1): the low 6 bits are the height
  * minus one, the rest the width in words minus one. Both come off the
@@ -229,6 +242,8 @@ static void BlitRun(void) {
     LONG mdb = gRegs.bltmdb;
     LONG mdc = gRegs.bltmdc;
     LONG mdd = gRegs.bltmdd;
+    UWORD con1 = gRegs.bltcon1;
+    UWORD bsh = (UWORD)((con1 >> 12) & 0x000fu);  /* the barrel shift */
     UBYTE useA, useB, useC;
     WORD r, i;
 
@@ -239,13 +254,24 @@ static void BlitRun(void) {
     useC = (con0 & USEC) ? 1u : 0u;
 
     /* Step 8 scope. Each of these is a real feature src/ calls, and
-     * each is reported once rather than drawn wrongly. */
+     * each is reported once rather than drawn wrongly. bltcon1 is no
+     * longer one of them: src/ only ever writes the BSH nibble
+     * (maskblit.c:153 `ash = shift<<12`), and that is implemented.
+     * The low nibble is ASH, which src/ never sets; it is reported
+     * rather than ignored so a future caller cannot get a silent
+     * half-shift. */
     if (!(con0 & USED)) { BlitFault("D disabled", con0); return; }
-    if (gRegs.bltcon1 != 0) { BlitFault("bltcon1 shift/ash", con0); return; }
+    if (con1 & 0x000fu) { BlitShiftFault("bltcon1 ASH (low nibble)", con1); return; }
 
     /* Constant fill: no source channel, so the value is bdata and the
      * caller's per-plane loop is what makes it a colour. This is
-     * RectFill and HLineBlt's solid path. */
+     * RectFill and HLineBlt's solid path.
+     *
+     * The row step is mdd BYTES, not words: src/ writes
+     * `BytesPerRow - bytes` (blitops.c:90, :147), so the delta is a byte
+     * count and the old `r * mdd` as a word index walked the plane at
+     * twice the correct stride. Invisible at one row, which is all step
+     * 8 ever blitted. */
     if (!useA && !useB && !useC) {
         UWORD b = gRegs.bdata;
         for (r = 0; r < (WORD)rows; r++) {
@@ -270,7 +296,9 @@ static void BlitRun(void) {
      *
      * The destination is read before it is written, so a blit whose
      * source and destination are the same plane (shade.c:106,
-     * blitops.c:218) uses the old value, as the hardware does. */
+     * blitops.c:218) uses the old value, as the hardware does.
+     *
+     * Row steps are byte deltas: see the constant path above. */
     for (r = 0; r < (WORD)rows; r++) {
         UBYTE *drow = gRegs.bltptd + (LONG)r * mdd;
         UBYTE *arow = useA ? (gRegs.bltpta + (LONG)r * mda) : NULL;
@@ -289,6 +317,27 @@ static void BlitRun(void) {
             }
             if (brow) {
                 bi = (UWORD)((brow[i * 2] << 8) | brow[i * 2 + 1]);
+                if (bsh != 0) {
+                    /* The barrel shifter. B is shifted left by BSH and
+                     * the low BSH bits come from the next word of the
+                     * same B row, which is the hardware's 16-bit
+                     * shifter with the next word preloaded.
+                     *
+                     * src/ sizes the blit WITHOUT the extra word
+                     * (maskblit.c:139 bytWidth = MAX(sBytes,dBytes),
+                     * :155 bltsize is bytWidth>>1), so word `words` --
+                     * the first word past the destination -- takes its
+                     * low BSH bits from the word after it. That word is
+                     * read and never written: the destination is only
+                     * ever `words` words wide, so nothing is painted
+                     * past the row src/ asked for. The low BSH bits at
+                     * the last word are therefore whatever the source
+                     * plane holds there, which is what the hardware
+                     * would have shifted in. */
+                    UWORD lo = (UWORD)((brow[i * 2 + 2] << 8) |
+                                       brow[i * 2 + 3]);
+                    bi = (UWORD)((bi << bsh) | (lo >> (16 - bsh)));
+                }
             } else if (useB) {
                 bi = gRegs.bdata;
             }
