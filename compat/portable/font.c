@@ -206,6 +206,16 @@ LONG AvailFonts(void *buffer, LONG bufSize, LONG fontType) {
 
 /* ---- portable only ---- */
 
+/* Per-RastPort cursor + font side table. Defined here, above SetFont,
+ * because SetFont records into it. The full rationale is with the
+ * rasteriser below. */
+struct TextSlot {
+    struct RastPort *rp;
+    struct TextFont *font;
+    WORD x, y;   /* cursor; y is the baseline */
+};
+static struct TextSlot *FontSlot(struct RastPort *rp);
+
 /* SetFont is an Amiga call, not a portable one: src/dpinit.c:125 and
  * src/text.c:173 both call it, and it is declared in
  * graphics/text.h. It copies the metrics out of the TextFont onto the
@@ -224,16 +234,220 @@ void SetFont(struct RastPort *rp, struct TextFont *font) {
     rp->TxHeight   = (WORD)font->tf_YSize;
     rp->TxWidth    = font->tf_XSize;
     rp->TxBaseline = (WORD)font->tf_Baseline;
+    FontSlot(rp)->font = font;
 }
 
-/* PortableFontOf is deliberately absent. It was a side-table lookup,
- * and the side table is gone: the Amiga RastPort keeps no font pointer,
- * only the metrics SetFont copies onto it, so there is nothing to look
- * up. Step 8 will keep the TextFont on the RastPort's host side in
- * display.c, where the other host state lives, and expose it from
- * there. A stub returning NULL would be a silent fallback, which is
- * worse than no function: it would read as "no font selected" for every
- * RastPort. */
+/* ---- text cursor + rasteriser ----
+ * The Amiga RastPort cursor (cp_x/cp_y) and font pointer have no
+ * fields in the portable RastPort (field order is fixed by src/
+ * initializers), so both live in a side table keyed by RastPort,
+ * like gfx.c's AreaInfo pool. gfx.c Text/TextLength/Move forward
+ * here because this file owns the HFONTs; Win32 types stay out of
+ * gfx.c and the headers.
+ *
+ * Rasterising: TextOutA into a 1bpp memory DC (white on black, so a
+ * set bit is glyph coverage), read back with GetDIBits, then merged
+ * into the Amiga planes honouring DrawMode:
+ *   JAM1       glyph bits take pen bits, other bits untouched
+ *   JAM2       glyph bits take FgPen bits, other bits take BgPen bits
+ *   COMPLEMENT glyph bits inverted in every plane
+ * Pen bit for plane p is (pen >> p) & 1, as HLineBlt's solid path.
+ * Cursor y is the BASELINE, as on the Amiga: the mask row for glyph
+ * row r lands at cursorY - tmAscent + r.
+ *
+ * TextLength is the GDI extent of the exact string, and Text
+ * advances the cursor by that same extent, so the two agree by
+ * construction. Measured substitutes at YSize 8: Courier New
+ * (topaz) advance 5px/char avg, height 8, ascent 6; Consolas
+ * (garnet) height 9, ascent 7. src layout that assumed len*8 gets
+ * real (smaller) widths; Move-placed text (CopyWNotice) still fits
+ * its box. */
+
+#define MAX_TEXT_RPS 16
+static struct TextSlot gTextSlots[MAX_TEXT_RPS];
+static struct TextFont *gDefaultFont = NULL;
+
+static struct TextSlot *FontSlot(struct RastPort *rp) {
+    int i;
+    struct TextSlot *freeSlot = NULL;
+    assert(rp != NULL);
+    for (i = 0; i < MAX_TEXT_RPS; i++) {
+        if (gTextSlots[i].rp == rp) return &gTextSlots[i];
+        if (freeSlot == NULL && gTextSlots[i].rp == NULL) freeSlot = &gTextSlots[i];
+    }
+    assert(freeSlot != NULL && "text slot table full");
+    freeSlot->rp = rp;
+    freeSlot->font = NULL;
+    freeSlot->x = 0;
+    freeSlot->y = 0;
+    return freeSlot;
+}
+
+static struct TextFont *DefaultFont(void) {
+    struct TextAttr ta;
+    if (gDefaultFont != NULL) return gDefaultFont;
+    memset(&ta, 0, sizeof(ta));
+    ta.ta_Name = (UBYTE *)"topaz.font";
+    ta.ta_YSize = 8;
+    gDefaultFont = OpenFont(&ta);
+    assert(gDefaultFont != NULL && "default substitute font failed to open");
+    return gDefaultFont;
+}
+
+struct TextFont *PortableFontOf(struct RastPort *rp) {
+    struct TextSlot *s;
+    Start();
+    assert(rp != NULL);
+    s = FontSlot(rp);
+    if (s->font != NULL) return s->font;
+    s->font = DefaultFont();
+    /* Adopt the default's metrics so TxHeight/Width/Baseline src/
+     * reads are real, as after a SetFont. */
+    rp->TxHeight   = (WORD)s->font->tf_YSize;
+    rp->TxWidth    = s->font->tf_XSize;
+    rp->TxBaseline = (WORD)s->font->tf_Baseline;
+    return s->font;
+}
+
+void PortableMove(struct RastPort *rp, WORD x, WORD y) {
+    struct TextSlot *s;
+    Start();
+    assert(rp != NULL);
+    s = FontSlot(rp);
+    s->x = x;
+    s->y = y;
+}
+
+WORD PortableTextLength(struct RastPort *rp, const char *str, WORD len) {
+    struct TextFont *tf;
+    HDC dc;
+    HFONT h, old;
+    SIZE sz;
+    Start();
+    assert(rp != NULL);
+    if (str == NULL || len == 0) return 0;
+    tf = PortableFontOf(rp);
+    h = (HFONT)tf->tf_ToolWindow;
+    assert(h != NULL);
+    dc = GetDC(NULL);
+    assert(dc != NULL);
+    old = (HFONT)SelectObject(dc, h);
+    if (!GetTextExtentPoint32A(dc, str, len, &sz)) sz.cx = (LONG)len * 8;
+    SelectObject(dc, old);
+    ReleaseDC(NULL, dc);
+    return (WORD)sz.cx;
+}
+
+void PortableText(struct RastPort *rp, const char *str, WORD len) {
+    struct TextSlot *s;
+    struct TextFont *tf;
+    struct BitMap *bm;
+    HDC dc, mem;
+    HFONT h, oldh;
+    HBITMAP hb, oldb;
+    TEXTMETRIC tm;
+    SIZE sz;
+    UBYTE *mask;
+    ULONG stride;
+    WORD adv;
+    int r, c, p;
+    int bw, bh;   /* padded mask size; see below */
+    Start();
+    assert(rp != NULL);
+    if (str == NULL || len == 0) return;
+    s = FontSlot(rp);
+    tf = PortableFontOf(rp);
+    adv = PortableTextLength(rp, str, len);
+    bm = rp->BitMap;
+    if (bm == NULL || bm->Planes == NULL || bm->Planes[0] == NULL) {
+        s->x = (WORD)(s->x + adv);
+        return;
+    }
+    h = (HFONT)tf->tf_ToolWindow;
+    assert(h != NULL);
+    dc = GetDC(NULL);
+    assert(dc != NULL);
+    oldh = (HFONT)SelectObject(dc, h);
+    GetTextMetrics(dc, &tm);
+    if (!GetTextExtentPoint32A(dc, str, len, &sz)) sz.cx = adv;
+    SelectObject(dc, oldh);
+    if (sz.cx <= 0 || tm.tmHeight <= 0) { ReleaseDC(NULL, dc); s->x = (WORD)(s->x + adv); return; }
+
+    mem = CreateCompatibleDC(dc);
+    assert(mem != NULL);
+    /* Pad the mask bitmap on every side and draw inside it. Measured
+     * on this host: TextOut into a bitmap exactly extent-by-height
+     * keeps only the top glyph row (standalone GDI probe, same
+     * result); padding by the font height draws the full glyph. */
+    bw = (int)sz.cx + 2 * (int)tm.tmHeight;
+    bh = 3 * (int)tm.tmHeight;
+    hb = CreateBitmap(bw, bh, 1, 1, NULL);
+    assert(hb != NULL);
+    oldb = (HBITMAP)SelectObject(mem, hb);
+    oldh = (HFONT)SelectObject(mem, h);
+    SetTextColor(mem, RGB(255,255,255));
+    SetBkColor(mem, RGB(0,0,0));
+    SetBkMode(mem, OPAQUE);
+    /* TA_BASELINE is load-bearing: default TA_TOP puts the glyphs
+     * tmHeight-ish pixels off (measured bufrows shift by 4-6px).
+     * With it, TextOut's y is the baseline and glyph row r of the
+     * tmHeight box sits at bitmap y = pad + r. */
+    SetTextAlign(mem, TA_LEFT | TA_BASELINE);
+    TextOutA(mem, (int)tm.tmHeight, (int)tm.tmHeight + (int)tm.tmAscent, str, len);
+    SelectObject(mem, oldh);
+
+    /* GetBitmapBits, not GetDIBits: a 1bpp DIB needs a 2-entry colour
+     * table in the BITMAPINFO, and a header-only struct let GDI write
+     * past it (measured: only the first mask row survived). DDB bits
+     * are bottom-up with WORD-aligned rows, so glyph row r (from top)
+     * is mask row (bh-1-(tmHeight+r)). */
+    stride = (ULONG)(((bw + 15) / 16) * 2);
+    mask = (UBYTE *)AllocMem(stride * (ULONG)bh, MEMF_CLEAR);
+    assert(mask != NULL);
+    if (GetBitmapBits(hb, stride * (ULONG)bh, mask) != 0) {
+        for (r = 0; r < (int)tm.tmHeight; r++) {
+            WORD ty = (WORD)(s->y - tm.tmAscent + r);
+            UBYTE *mrow = mask + (ULONG)(bh - 1 - ((int)tm.tmHeight + r)) * stride;
+            if (ty < 0 || ty >= (WORD)bm->Rows) continue;
+            for (c = 0; c < (int)sz.cx; c++) {
+                WORD tx = (WORD)(s->x + c);
+                int glyph;
+                int mc = c + (int)tm.tmHeight;   /* padded mask column */
+                if (tx < 0 || tx >= (WORD)(bm->BytesPerRow * 8)) continue;
+                glyph = (mrow[(ULONG)(mc >> 3)] &
+                         (UBYTE)(0x80u >> (mc & 7))) != 0;
+                for (p = 0; p < bm->Depth; p++) {
+                    UBYTE *plane = bm->Planes[p];
+                    UBYTE *dst;
+                    UBYTE bit;
+                    int fgbit, bgbit;
+                    if (plane == NULL) continue;
+                    dst = &plane[(ULONG)ty * bm->BytesPerRow + (tx >> 3)];
+                    bit = (UBYTE)(0x80u >> (tx & 7));
+                    fgbit = (rp->FgPen >> p) & 1;
+                    bgbit = (rp->BgPen >> p) & 1;
+                    if (rp->DrawMode == JAM2) {
+                        if (glyph ? fgbit : bgbit) *dst |= bit;
+                        else *dst &= (UBYTE)~bit;
+                    } else if (rp->DrawMode == COMPLEMENT) {
+                        if (glyph) *dst ^= bit;
+                    } else {   /* JAM1 */
+                        if (glyph) {
+                            if (fgbit) *dst |= bit;
+                            else *dst &= (UBYTE)~bit;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    FreeMem(mask, stride * (ULONG)bh);
+    SelectObject(mem, oldb);
+    DeleteObject(hb);
+    DeleteDC(mem);
+    ReleaseDC(NULL, dc);
+    s->x = (WORD)(s->x + adv);
+}
 
 void PortableSetFont(struct RastPort *rp, struct TextFont *font) {
     SetFont(rp, font);

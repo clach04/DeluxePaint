@@ -75,18 +75,20 @@ LONG  AvailFonts(void *buffer, LONG bufSize, LONG fontType);
 void  SetFont(struct RastPort *rp, struct TextFont *font);
 
 /* Portable only. Not Amiga names; src/ never calls these.
- * PortableFontHeight is what TextLength will measure with once step 8
- * makes Text real; v1 keeps len * 8 in gfx.c.
- *
  * PortableSetFont is the portable spelling of SetFont, kept because
  * dos_test.c calls it; both do the same thing.
  *
- * PortableFontOf is deliberately absent. The Amiga RastPort keeps no
- * font pointer, only the metrics SetFont copies onto it, so there is
- * nothing to look up, and a stub returning NULL would read as "no font
- * selected" for every RastPort. Step 8 will expose the TextFont from
- * display.c, where the host state lives. */
+ * The text rasteriser lives in font.c (it owns the HFONTs) behind
+ * these three; gfx.c Text/TextLength/Move forward here. SetFont
+ * records the font per RastPort in a side table. A RastPort with no
+ * recorded font gets a lazily opened topaz substitute (the Amiga
+ * always has a default ROM font), never a silent NULL.
+ * PortableFontOf exposes the recorded font for the rasteriser. */
 WORD  PortableFontHeight(struct RastPort *rp);
 void  PortableSetFont(struct RastPort *rp, struct TextFont *font);
+struct TextFont *PortableFontOf(struct RastPort *rp);
+void  PortableMove(struct RastPort *rp, WORD x, WORD y);
+void  PortableText(struct RastPort *rp, const char *str, WORD len);
+WORD  PortableTextLength(struct RastPort *rp, const char *str, WORD len);
 
 #endif

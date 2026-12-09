@@ -4,6 +4,14 @@
  * per-pixel on the host; speed is not a v1 goal. */
 #include "portable/gfx.h"
 #include "portable/blitter.h"
+
+/* font.h cannot be included here: it needs struct Message complete
+ * (amiga-stubs.h), which this file deliberately does not pull in.
+ * The three Portable text entry points are declared in font.h for
+ * other callers; repeat their prototypes here (no Win32 types). */
+void  PortableMove(struct RastPort *rp, WORD x, WORD y);
+void  PortableText(struct RastPort *rp, const char *str, WORD len);
+WORD  PortableTextLength(struct RastPort *rp, const char *str, WORD len);
 #include <assert.h>
 #include <string.h>
 
@@ -141,21 +149,20 @@ void RectFill(struct RastPort *rp, WORD x0, WORD y0, WORD x1, WORD y1) {
             WritePixel(rp, x, y);
     }
 
+/* Move/Text/TextLength forward to font.c, which owns the HFONTs and
+ * the per-RastPort cursor/font side tables. Declared in font.h (no
+ * Win32 types). The old Move stub wrote TxBaseline = x+y-x-y (i.e. 0)
+ * and no cursor was kept at all; nothing in src/ depends on that. */
 void Move(struct RastPort *rp, WORD x, WORD y) {
-    rp->TxWidth = (WORD)(rp->TxWidth);
-    rp->TxBaseline = (WORD)(x + y - x - y);
+    PortableMove(rp, x, y);
     }
 
 void Text(struct RastPort *rp, const char *str, WORD len) {
-    /* v1: no font rasterizer. The call is a no-op so layout code that
-     * measures with TextLength still gets a deterministic answer. */
-    (void)rp; (void)str; (void)len;
+    PortableText(rp, str, len);
     }
 
 WORD TextLength(struct RastPort *rp, const char *str, WORD len) {
-    /* 8 pixels per glyph, matching the topaz 8x8 the sources assume. */
-    (void)rp; (void)str;
-    return (WORD)(len * 8);
+    return PortableTextLength(rp, str, len);
     }
 
 void Draw(struct RastPort *rp, WORD x, WORD y) {
