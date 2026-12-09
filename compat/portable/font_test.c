@@ -33,15 +33,12 @@ static struct BitMap bm;
 static UBYTE plane[80 * 64];   /* 640x64 at BytesPerRow 80 */
 
 static void setup(struct RastPort *rp, struct TextFont **outFont) {
-    PLANEPTR *planes;
     memset(&bm, 0, sizeof(bm));
     memset(plane, 0, sizeof(plane));
-    planes = (PLANEPTR *)AllocMem(sizeof(PLANEPTR) * 8, MEMF_CLEAR);
-    planes[0] = plane;
     bm.BytesPerRow = 80;
     bm.Rows = 64;
     bm.Depth = 1;
-    bm.Planes = planes;
+    bm.Planes[0] = plane;
     memset(rp, 0, sizeof(*rp));
     InitRastPort(rp);
     rp->BitMap = &bm;

@@ -22,7 +22,9 @@ void InitBitMap(struct BitMap *bm, UBYTE depth, WORD width, WORD rows) {
     bm->Rows        = (UWORD)rows;
     bm->Depth       = depth;
     bm->pad         = 0;
-    bm->Planes      = (PLANEPTR *)AllocMem(sizeof(PLANEPTR) * 8, MEMF_CLEAR);
+    /* Planes is inline (NDK); zero it so a fresh BitMap reads empty,
+     * matching the old AllocMem(MEMF_CLEAR) array. */
+    memset(bm->Planes, 0, sizeof(bm->Planes));
     }
 
 /* Each RastPort gets its own AreaInfo, because src/ uses AreaInfo as
@@ -198,7 +200,7 @@ void BltTemplate(const void *src, WORD srcX, WORD srcMod,
     const UBYTE *s = (const UBYTE *)src;
     struct BitMap *bm = rp->BitMap;
     WORD i, j;
-    if (bm == NULL || bm->Planes == NULL || bm->Planes[0] == NULL) return;
+    if (bm == NULL || bm->Planes[0] == NULL) return;
     for (j = 0; j < h; j++)
         for (i = 0; i < w; i++) {
             UBYTE sbit = (UBYTE)(0x80u >> ((srcX + i) & 7));

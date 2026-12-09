@@ -359,7 +359,7 @@ void PortableText(struct RastPort *rp, const char *str, WORD len) {
     tf = PortableFontOf(rp);
     adv = PortableTextLength(rp, str, len);
     bm = rp->BitMap;
-    if (bm == NULL || bm->Planes == NULL || bm->Planes[0] == NULL) {
+    if (bm == NULL || bm->Planes[0] == NULL) {
         s->x = (WORD)(s->x + adv);
         return;
     }

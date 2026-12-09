@@ -11,12 +11,19 @@
 
 typedef UBYTE *PLANEPTR;
 
+/* Planes is INLINE, exactly as the NDK declares it. src/ writes
+ * Planes[i] on stack BitMaps before InitBitMap (magbits.c:56
+ * tmpBM.Planes[0]=0, ctrpan.c:203/288/324, shade.c:142) and copies
+ * whole structs (bitmaps.c:111 setmem sizeof, :131 movmem). A
+ * pointer-to-array (the step-8 shape) segfaults on the first such
+ * store through stack garbage - measured at 640x400 (NX=NY=2 in
+ * MagBits); LORES never reached it because NX=NY=1 returns early. */
 struct BitMap {
     UWORD BytesPerRow;
     UWORD Rows;
     UBYTE Depth;
     UBYTE pad;
-    PLANEPTR *Planes;
+    PLANEPTR Planes[8];
 };
 
 struct AreaInfo {

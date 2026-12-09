@@ -79,7 +79,7 @@ static void PresentWindow(struct Window *w) {
     rp = (struct RastPort *)w->RPort;
     assert(rp != NULL);
     bm = rp->BitMap;
-    assert(bm != NULL && bm->Planes != NULL && bm->Planes[0] != NULL);
+    assert(bm != NULL && bm->Planes[0] != NULL);
     /* 24bpp, no palette. Measured on this host: CreatePalette succeeds
      * but RealizePalette returns 0 and GetPaletteEntries reports
      * nothing, so every palette-based path renders with the default
@@ -585,11 +585,9 @@ struct Window *OpenWindow(struct NewWindow *nw) {
     bm = (struct BitMap *)AllocMem(sizeof(*bm), MEMF_CLEAR);
     assert(bm != NULL);
     TRACE("window: b bm=%p\n", (void *)bm);
-    /* One pointer, not the 8 the Amiga struct declares. src/ indexes
-     * Planes[i] up to Depth, so the array must be 8 wide even when
-     * Depth is 1, or a 2-plane BitMap writes past the allocation. */
-    bm->Planes = (PLANEPTR *)AllocMem(sizeof(PLANEPTR) * 8, MEMF_CLEAR);
-    assert(bm->Planes != NULL);
+    /* Planes[8] is inline (NDK layout); AllocMem(MEMF_CLEAR) above
+     * already zeroed it. Depth is 1 here but src/ indexes Planes[i]
+     * up to a bitmap's Depth, and 8 slots always exist. */
     TRACE("window: c planes=%p\n", (void *)bm->Planes);
     bm->BytesPerRow = (UWORD)(((w->Width + 15) / 16) * 2);
     bm->Rows = w->Height;
@@ -631,8 +629,10 @@ void CloseWindow(struct Window *w) {
     if (rp != NULL) {
         bm = rp->BitMap;
         if (bm != NULL) {
-            /* bm->Planes[0] is the screen DIB; only the BitMap dies. */
-            if (bm->Planes != NULL) FreeMem(bm->Planes, sizeof(PLANEPTR));
+            /* Planes is inline; only the BitMap allocation dies. The
+             * plane buffer itself was window-owned and leaks with the
+             * window on the Amiga model too (src frees it separately
+             * where it allocates); v1 process is exiting by now. */
             FreeMem(bm, sizeof(*bm));
             }
         FreeMem(rp, sizeof(*rp));

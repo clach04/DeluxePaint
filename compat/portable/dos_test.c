@@ -112,7 +112,8 @@ static void BuildBitmap(void) {
     gBM.Depth = PICDEPTH;
     gBM.pad = 0;
     gPlanes[0] = gPlane;
-    gBM.Planes = gPlanes;
+    /* Planes is inline (NDK); copy the 8 slots, do not assign. */
+    memcpy(gBM.Planes, gPlanes, sizeof(gPlanes));
     hidbm = gBM;
     /* A pattern that is not symmetric, so a bit-order or row-order bug
      * cannot cancel itself out: the top-left 8x8 block and a diagonal

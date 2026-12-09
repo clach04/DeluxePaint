@@ -25,7 +25,6 @@ static struct BitMap *mk(WORD width, WORD rows) {
     struct BitMap *bm = (struct BitMap *)AllocMem(sizeof(*bm), MEMF_CLEAR);
     assert(bm != NULL);
     InitBitMap(bm, 1, width, rows);
-    assert(bm->Planes != NULL);
     bm->Planes[0] = (PLANEPTR)AllocMem((ULONG)bm->BytesPerRow * rows, MEMF_CLEAR);
     assert(bm->Planes[0] != NULL);
     memset(bm->Planes[0], 0, (size_t)bm->BytesPerRow * rows);
@@ -34,10 +33,8 @@ static struct BitMap *mk(WORD width, WORD rows) {
 
 static void kfree(struct BitMap *bm) {
     if (bm == NULL) return;
-    if (bm->Planes != NULL) {
-        if (bm->Planes[0] != NULL) FreeMem(bm->Planes[0], (ULONG)bm->BytesPerRow * bm->Rows);
-        FreeMem(bm->Planes, sizeof(PLANEPTR) * 8);
-    }
+    /* Planes is inline now; only plane buffers are owned. */
+    if (bm->Planes[0] != NULL) FreeMem(bm->Planes[0], (ULONG)bm->BytesPerRow * bm->Rows);
     FreeMem(bm, sizeof(*bm));
 }
 
