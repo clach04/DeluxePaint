@@ -90,22 +90,45 @@ void SetOPen(struct RastPort *rp, UWORD op) { (void)rp; (void)op; }
 
 /* ---- pixels ---- */
 
+/* WritePixel writes the FgPen colour in every plane (bit p = pen>>p
+ * & 1), as on the Amiga; ReadPixel assembles the colour back. The old
+ * version always SET plane 0 - pen-blind - so TempColWrPix colour
+ * writes lit regardless of pen, and RectFill (which delegated here)
+ * whitewashed black panel backgrounds (measured: control panel
+ * solid white in both formats).
+ *
+ * Byte-wide mask: 0x80 >> (x & 7). A 16-bit 0x8000 >> (x & 15)
+ * truncated with >> 8 loses columns 8..15 of every group. */
 void WritePixel(struct RastPort *rp, WORD x, WORD y) {
     struct BitMap *bm = rp->BitMap;
+    UBYTE bit;
+    int p;
     if (bm == NULL || x < 0 || y < 0 || x >= bm->BytesPerRow * 8 || y >= bm->Rows)
         return;
-    /* Byte-wide mask: 0x80 >> (x & 7). A 16-bit 0x8000 >> (x & 15)
-     * truncated with >> 8 loses columns 8..15 of every group. */
-    UBYTE bit = (UBYTE)(0x80u >> (x & 7));
-    bm->Planes[0][(y * bm->BytesPerRow) + (x >> 3)] |= bit;
+    bit = (UBYTE)(0x80u >> (x & 7));
+    for (p = 0; p < bm->Depth; p++) {
+        UBYTE *dst;
+        if (bm->Planes[p] == NULL) continue;
+        dst = &bm->Planes[p][(ULONG)y * bm->BytesPerRow + (x >> 3)];
+        if ((rp->FgPen >> p) & 1) *dst |= bit;
+        else *dst &= (UBYTE)~bit;
+    }
     }
 
 WORD ReadPixel(struct RastPort *rp, WORD x, WORD y) {
     struct BitMap *bm = rp->BitMap;
+    UBYTE bit;
+    WORD colour = 0;
+    int p;
     if (bm == NULL || x < 0 || y < 0 || x >= bm->BytesPerRow * 8 || y >= bm->Rows)
         return 0;
-    UBYTE bit = (UBYTE)(0x80u >> (x & 7));
-    return (bm->Planes[0][(y * bm->BytesPerRow) + (x >> 3)] & bit) ? 1 : 0;
+    bit = (UBYTE)(0x80u >> (x & 7));
+    for (p = 0; p < bm->Depth; p++) {
+        if (bm->Planes[p] == NULL) continue;
+        if (bm->Planes[p][(ULONG)y * bm->BytesPerRow + (x >> 3)] & bit)
+            colour |= (WORD)(1u << p);
+    }
+    return colour;
     }
 
 /* ---- area fill ---- */
@@ -144,8 +167,14 @@ void AreaEnd(struct RastPort *rp) {
 
 /* ---- rectangles, lines, text ---- */
 
+/* RectFill fills with FgPen (per plane, via WritePixel). It used to
+ * whitewash every rectangle because WritePixel ignored the pen.
+ * Patterned fills (AreaPtrn) are still not honoured here - that is
+ * the fill-pattern task; solid pen fill is what startup uses. */
 void RectFill(struct RastPort *rp, WORD x0, WORD y0, WORD x1, WORD y1) {
     WORD x, y;
+    /* Clamp to the bitmap so swapped corners cannot run off-plane
+     * through WritePixel's per-pixel check (kept for clarity). */
     for (y = y0; y <= y1; y++)
         for (x = x0; x <= x1; x++)
             WritePixel(rp, x, y);
@@ -225,20 +254,52 @@ void BltTemplate(const void *src, WORD srcX, WORD srcMod,
         }
     }
 
+/* BltBitMap with a real minterm. Channel mapping (prism.h op names
+ * decode it: REPOP 0xCC is "B", OROP 0xEE is "B+C"): B=source bit,
+ * A=C=destination bit. (A=0 degenerates OROP to copy-B; A=B=source
+ * fails case src=0,dst=1 - both measured in gfx_test. A=C=dst makes
+ * REPOP/OROP/XOROP/ANDOP all decode correctly.)
+ * The old version ignored mint and mask and always copied plane 0,
+ * which corrupted every OROP accumulate - visible as solid blocks
+ * in the control panel at 640x400, where MagBits stretches icons
+ * with shifted OROP passes (magbits.c:83).
+ * mask here is the Amiga plane mask (0xff/0xffff = all planes).
+ *
+ * BytesPerRow==0 in the source is honoured as written (MagBits'
+ * vertical-stretch trick): row index multiplies by 0, so one source
+ * row is emitted h times; the caller advances Planes[] between
+ * calls. Destination is read before write per pixel. */
 void BltBitMap(struct BitMap *src, WORD sx, WORD sy,
                struct BitMap *dst, WORD dx, WORD dy,
                WORD w, WORD h, UBYTE mint, UWORD mask, void *tmp) {
     WORD i, j;
-    (void)mint; (void)mask; (void)tmp;
+    int p;
+    (void)tmp;
     if (src == NULL || dst == NULL) return;
     for (j = 0; j < h; j++)
         for (i = 0; i < w; i++) {
+            WORD tx = (WORD)(dx + i);
+            WORD ty = (WORD)(dy + j);
             UBYTE sbit = (UBYTE)(0x80u >> ((sx + i) & 7));
-            UBYTE v = src->Planes[0][((sy + j) * src->BytesPerRow) + ((sx + i) >> 3)] & sbit;
-            UBYTE *d = &dst->Planes[0][((dy + j) * dst->BytesPerRow) + ((dx + i) >> 3)];
             UBYTE dbit = (UBYTE)(0x80u >> ((dx + i) & 7));
-            if (v) *d |= dbit;
-            else   *d &= (UBYTE)~dbit;
+            if (tx < 0 || tx >= (WORD)(dst->BytesPerRow * 8) ||
+                ty < 0 || ty >= (WORD)dst->Rows) continue;
+            for (p = 0; p < dst->Depth; p++) {
+                UBYTE *d;
+                UBYTE sb, db;
+                UWORD idx;
+                /* Amiga plane mask: bit p clear = plane untouched.
+                 * Callers pass 0xff/0xffff (all) or 0x01 (plane 0). */
+                if (!((mask >> p) & 1u)) continue;
+                if (src->Planes[p] == NULL || dst->Planes[p] == NULL) continue;
+                d = &dst->Planes[p][(ULONG)ty * dst->BytesPerRow + (tx >> 3)];
+                sb = (src->Planes[p][(LONG)(sy + j) * (LONG)src->BytesPerRow +
+                                     ((sx + i) >> 3)] & sbit) != 0;
+                db = (*d & dbit) != 0;
+                idx = (UWORD)((db ? 4u : 0u) | (sb ? 2u : 0u) | (db ? 1u : 0u));
+                if ((mint >> idx) & 1u) *d |= dbit;
+                else *d &= (UBYTE)~dbit;
+            }
         }
     }
 

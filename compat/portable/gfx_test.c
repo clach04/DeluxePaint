@@ -45,6 +45,7 @@ static void test_all_columns(void) {
     WORD x;
     InitRastPort(&rp);
     rp.BitMap = bm;
+    rp.FgPen = 1;   /* WritePixel honours FgPen now */
     for (x = 0; x < 64; x++) WritePixel(&rp, x, 3);
     for (x = 0; x < 64; x++) {
         if (ReadPixel(&rp, x, 3) != 1) {
@@ -70,6 +71,7 @@ static void test_blt_template(void) {
     WORD x, y;
     InitRastPort(&rp);
     rp.BitMap = bm;
+    rp.FgPen = 1;
     /* Pre-fill so a clear bit has something to clear. */
     for (y = 0; y < 4; y++)
         for (x = 0; x < 16; x++)
@@ -96,6 +98,53 @@ static void test_blt_template(void) {
     printf("ok  blt_template: set and clear bits both honoured\n");
 }
 
+/* Defect 5: BltBitMap must honour the minterm (B=source, C=dest)
+ * and the plane mask. Found via panel icons at 640x400: MagBits
+ * stretched with shifted OROP passes; mint-blind copy smeared them
+ * into solid blocks. */
+static void test_bltbitmap_minterm(void) {
+    struct BitMap *s = mk(16, 2);
+    struct BitMap *d = mk(16, 2);
+    struct RastPort sr, dr;
+    sr.BitMap = s; dr.BitMap = d;
+    sr.FgPen = 1; dr.FgPen = 1;
+    /* src row0: 1010..., dst row0 preset 0101... via direct writes. */
+    WritePixel(&sr, 0, 0); WritePixel(&sr, 2, 0);
+    WritePixel(&dr, 1, 0); WritePixel(&dr, 3, 0);
+    /* OROP (B+C): union = x0..3 all set. */
+    BltBitMap(s, 0, 0, d, 0, 0, 16, 2, OROP, 0xffff, NULL);
+    if (!(ReadPixel(&dr,0,0)==1 && ReadPixel(&dr,1,0)==1 &&
+          ReadPixel(&dr,2,0)==1 && ReadPixel(&dr,3,0)==1)) {
+        printf("FAIL bltbitmap OROP union\n"); assert(0);
+    }
+    /* XOROP (B^C): overlapping pattern distinguishes it from OR.
+     * Reset dst to {1,3}, add src x1 -> expect {0,2,3} set, x1 clear. */
+    memset(d->Planes[0], 0, (size_t)d->BytesPerRow * 2);
+    WritePixel(&dr, 1, 0); WritePixel(&dr, 3, 0);
+    WritePixel(&sr, 1, 0);
+    BltBitMap(s, 0, 0, d, 0, 0, 16, 2, XOROP, 0xffff, NULL);
+    if (!(ReadPixel(&dr,0,0)==1 && ReadPixel(&dr,1,0)==0 &&
+          ReadPixel(&dr,2,0)==1 && ReadPixel(&dr,3,0)==1)) {
+        printf("FAIL bltbitmap XOROP got %d%d%d%d\n",
+               ReadPixel(&dr,0,0), ReadPixel(&dr,1,0), ReadPixel(&dr,2,0), ReadPixel(&dr,3,0));
+        assert(0);
+    }
+    /* Plane mask 0x01 with Depth 2: plane 1 untouched. */
+    s->Depth = 2; d->Depth = 2;
+    s->Planes[1] = (PLANEPTR)AllocMem((ULONG)s->BytesPerRow * 2, MEMF_CLEAR);
+    d->Planes[1] = (PLANEPTR)AllocMem((ULONG)d->BytesPerRow * 2, MEMF_CLEAR);
+    memset(s->Planes[1], 0xff, (size_t)s->BytesPerRow * 2);
+    BltBitMap(s, 0, 0, d, 0, 0, 16, 2, REPOP, 0x01, NULL);
+    if (d->Planes[1][0] != 0) {
+        printf("FAIL bltbitmap plane mask: plane1 touched\n"); assert(0);
+    }
+    FreeMem(s->Planes[1], (ULONG)s->BytesPerRow * 2);
+    FreeMem(d->Planes[1], (ULONG)d->BytesPerRow * 2);
+    s->Depth = 1; d->Depth = 1;
+    kfree(d); kfree(s);
+    printf("ok  bltbitmap_minterm: OROP union, XOROP, plane mask\n");
+}
+
 /* Defect 3: BltBitMap copies, it does not flip. Plane row 0 stays row
  * 0 on both sides; the flip to a top-down device surface belongs to
  * the present path in display.c. */
@@ -108,6 +157,7 @@ static void test_bltbitmaptopdown(void) {
     InitRastPort(&dr);
     sr.BitMap = s;
     dr.BitMap = d;
+    sr.FgPen = 1;
     /* Source row 0 has only x=0 set; row 3 has only x=15. */
     WritePixel(&sr, 0, 0);
     WritePixel(&sr, 15, 3);
@@ -132,10 +182,57 @@ static void test_bltbitmaptopdown(void) {
     printf("ok  bltbitmaptopdown: row order preserved, all 16 columns\n");
 }
 
+/* Defect 4: WritePixel/RectFill must honour FgPen. Pen 0 clears,
+ * pen bits land per-plane. (Found via panel screenshot: RectFill
+ * whitewashed every black panel background.) */
+static void test_pen_semantics(void) {
+    struct BitMap *bm = mk(16, 4);
+    struct RastPort rp;
+    WORD x, y;
+    bm->Depth = 3;
+    bm->Planes[1] = (PLANEPTR)AllocMem((ULONG)bm->BytesPerRow * 4, MEMF_CLEAR);
+    bm->Planes[2] = (PLANEPTR)AllocMem((ULONG)bm->BytesPerRow * 4, MEMF_CLEAR);
+    assert(bm->Planes[1] != NULL && bm->Planes[2] != NULL);
+    InitRastPort(&rp);
+    rp.BitMap = bm;
+    /* Pre-fill plane 0..2 white via direct plane writes. */
+    for (y = 0; y < 4; y++)
+        for (x = 0; x < 16; x++) {
+            bm->Planes[0][y*bm->BytesPerRow+(x>>3)] |= (UBYTE)(0x80>>(x&7));
+            bm->Planes[1][y*bm->BytesPerRow+(x>>3)] |= (UBYTE)(0x80>>(x&7));
+            bm->Planes[2][y*bm->BytesPerRow+(x>>3)] |= (UBYTE)(0x80>>(x&7));
+        }
+    rp.FgPen = 0;
+    RectFill(&rp, 2, 1, 5, 2);
+    for (y = 1; y <= 2; y++)
+        for (x = 2; x <= 5; x++)
+            if (ReadPixel(&rp, x, y) != 0) {
+                printf("FAIL pen0 RectFill x=%d y=%d got %d\n", x, y, ReadPixel(&rp,x,y));
+                assert(0);
+            }
+    if (ReadPixel(&rp, 1, 1) != 7 || ReadPixel(&rp, 6, 1) != 7) {
+        printf("FAIL pen0 RectFill leaked outside box\n");
+        assert(0);
+    }
+    /* Pen 5 (101b): planes 0 and 2 set, plane 1 clear. */
+    rp.FgPen = 5;
+    WritePixel(&rp, 3, 1);
+    if (ReadPixel(&rp, 3, 1) != 5) {
+        printf("FAIL pen5 WritePixel got %d\n", ReadPixel(&rp,3,1));
+        assert(0);
+    }
+    FreeMem(bm->Planes[1], (ULONG)bm->BytesPerRow * 4);
+    FreeMem(bm->Planes[2], (ULONG)bm->BytesPerRow * 4);
+    kfree(bm);
+    printf("ok  pen_semantics: pen0 clears box only, pen5 lands in planes 0+2\n");
+}
+
 int main(void) {
     test_all_columns();
     test_blt_template();
     test_bltbitmaptopdown();
+    test_pen_semantics();
+    test_bltbitmap_minterm();
     printf("gfx_test: all S2 checks passed\n");
     return 0;
 }

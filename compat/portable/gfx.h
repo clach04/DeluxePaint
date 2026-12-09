@@ -64,7 +64,13 @@ struct RastPort {
 #define JAM1 0
 #define JAM2 1
 #define COMPLEMENT 2
-#define REPOP 0
+/* BltBitMap minterms, values from src/prism.h:68-72 (the old REPOP 0
+ * here was wrong and only harmless while BltBitMap ignored mint). */
+#define REPOP  0xCC   /* B: copy source */
+#define NOTOP  0x33
+#define XOROP  0x66   /* B xor C */
+#define OROP   0xEE   /* B+C */
+#define ANDOP  0x88   /* BC */
 #define XORMODE 1
 #define ORMODE 2
 #define ANDMODE 3

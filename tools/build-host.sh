@@ -99,6 +99,10 @@ if [ "$1" = "--test" ]; then
       compat/portable/font_test.c compat/portable/font.c \
       compat/portable/gfx.c compat/portable/blitter.c \
       compat/portable/mem.c -lgdi32 -luser32
-  echo "build-host: built blitter_test.exe pool_test.exe dupfree_test.exe font_test.exe"
+  gcc -O1 -DDOWB -DPORTABLE_HOST -m64 $TINC -o build/gfx_test.exe \
+      compat/portable/gfx_test.c compat/portable/gfx.c \
+      compat/portable/blitter.c compat/portable/mem.c \
+      compat/portable/font.c -lgdi32 -luser32
+  echo "build-host: built blitter_test.exe pool_test.exe dupfree_test.exe font_test.exe gfx_test.exe"
 fi
 echo "build-host: OK"
