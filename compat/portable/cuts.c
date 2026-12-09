@@ -30,6 +30,7 @@
 #include <amiga-stubs.h>
 #include "portable/gfx.h"
 #include "portable/display.h"
+#include "portable/input.h"
 
 /* ---- 2. never defined in the drop ---- */
 
@@ -113,8 +114,40 @@ LONG AutoRequest(void *window, const void *body, const void *gadget,
     return FALSE;
 }
 
+/* Request alone cannot report the cut as failure: both callers
+ * (fnreq.c:776 FN_Request, symreq.c:327 SymRequest) ignore the return
+ * and enter ReqListen, whose handler exits only on a GADGETUP cancel.
+ * With no real requester UI nothing ever posts one, so ReqListen loops
+ * on its 40s timer forever and WM_CLOSE/Quit are swallowed (measured:
+ * ids 0,1,2,32 hung; process responsive to WM_NULL but never returned
+ * to PListen).
+ *
+ * So Request queues the cancel itself: a GADGETUP carrying a stand-in
+ * Gadget whose GadgetID is the caller's cancel id. FN cancels on 10
+ * (fnreq.c FN_CANCEL), Sym on 12 (symreq.c SYM_CANCEL) and ignores 10,
+ * so both ids are posted in order; whichever handler is running ends
+ * the loop, and any leftover reaches PListen, whose DoMessage has no
+ * GADGETUP case and simply replies it. The Amiga build never runs this
+ * file. */
+/* One Gadget per id, never one struct rewritten: both messages are
+ * queued before ReqListen reads either, and IAddress points at the
+ * struct, so rewriting GadgetID for the second post would make the
+ * first message read 12 as well - FN would ignore it and loop. */
+static struct Gadget gCancelGadgetFN;
+static struct Gadget gCancelGadgetSym;
+
 LONG Request(void *requester, void *window) {
-    (void)requester; (void)window;
+    struct Window *w = (struct Window *)window;
+    (void)requester;
+    if (w == NULL || w->UserPort == NULL) return FALSE;
+    memset(&gCancelGadgetFN, 0, sizeof(gCancelGadgetFN));
+    gCancelGadgetFN.GadgetID = 10;   /* FN_CANCEL  (src/fnreq.c)  */
+    PortablePostEvent(w, GADGETUP, 0, 0, &gCancelGadgetFN,
+                      w->MouseX, w->MouseY);
+    memset(&gCancelGadgetSym, 0, sizeof(gCancelGadgetSym));
+    gCancelGadgetSym.GadgetID = 12;  /* SYM_CANCEL (src/symreq.c) */
+    PortablePostEvent(w, GADGETUP, 0, 0, &gCancelGadgetSym,
+                      w->MouseX, w->MouseY);
     return FALSE;
 }
 

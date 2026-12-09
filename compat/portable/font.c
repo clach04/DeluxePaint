@@ -5,12 +5,14 @@
  * but the Win32 font is kept behind tf_ToolWindow, which src/ never
  * names, so no Win32 type reaches portable/font.h.
  *
- * v1 opens one face only: the fixed-pitch system font at the requested
- * height. Named faces ("topaz.font" and the rest) are not resolved, so
- * AvailFonts reports exactly one entry and the font menu has one item.
- * That is the same cut as Text staying a no-op in gfx.c: TextLength is
- * still len * 8, and PortableFontHeight exists so step 8 can make both
- * real in one place.
+ * v1 opens fixed-pitch system fonts at the requested height.
+ * AvailFonts reports two substitute faces (topaz/garnet names) - the
+ * count matters: fontinit.c checks a second menu item unconditionally,
+ * so a 1-font report segfaults. Named-face resolution beyond the two
+ * substitutes, and user-provided fonts, are tracked TODOs. That is the
+ * same cut as Text staying a no-op in gfx.c: TextLength is still
+ * len * 8, and PortableFontHeight exists so the text step can make
+ * both real in one place.
  *
  * A TextFont starts with struct Message, and struct Message is defined
  * in amiga-stubs.h. This file includes amiga-stubs.h for that one
@@ -76,9 +78,15 @@ static HFONT MakeHFont(const struct TextAttr *ta, HDC *phdc) {
     lf.lfWeight = FW_NORMAL;
     lf.lfCharSet = DEFAULT_CHARSET;
     lf.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
-    /* The Amiga name is "topaz.font"; the host face is whatever the
-     * system fixed-pitch font is. The name is not resolved in v1. */
-    strcpy(lf.lfFaceName, "Courier New");
+    /* The Amiga name is "topaz.font" or (second entry) "garnet.font";
+     * the host faces are system fixed-pitch fonts. Resolution is by
+     * name prefix only in v1: user-supplied faces and real Amiga font
+     * loading are a tracked TODO, not this cut. Anything unknown falls
+     * back to Courier New rather than failing the open. */
+    if (ta->ta_Name != NULL && strncmp((const char *)ta->ta_Name, "garnet", 6) == 0)
+        strcpy(lf.lfFaceName, "Consolas");
+    else
+        strcpy(lf.lfFaceName, "Courier New");
     h = CreateFontIndirect(&lf);
     if (h == NULL) return NULL;
     dc = GetDC(NULL);
@@ -157,7 +165,13 @@ LONG AvailFonts(void *buffer, LONG bufSize, LONG fontType) {
     struct AvailFontsHeader *avh;
     struct AvailFonts *af;
     char *base;
-    static const char name[] = "topaz.font";
+    /* Two substitute faces, named for the two Amiga ROM fonts. The
+     * count is not vanity: src/fontinit.c InitFontMenu checks the
+     * SECOND item (FirstItem->NextItem->Flags |= CHECKED) with no NULL
+     * test, so a 1-font report segfaults (measured, id 96). Faces are
+     * system substitutes - a real user-font source is a tracked TODO. */
+    static const char name0[] = "topaz.font";
+    static const char name1[] = "garnet.font";
     Start();
     assert(buffer != NULL);
     (void)fontType;
@@ -166,14 +180,27 @@ LONG AvailFonts(void *buffer, LONG bufSize, LONG fontType) {
      * from offset 2, so the layout is fixed. */
     memset(base, 0, (size_t)bufSize);
     avh = (struct AvailFontsHeader *)base;
-    avh->afh_NumEntries = 1;
-    if (bufSize < (LONG)(2 + sizeof(struct AvailFonts))) return 0;
+    avh->afh_NumEntries = 2;
+    if (bufSize < (LONG)(2 + 2 * sizeof(struct AvailFonts))) {
+        avh->afh_NumEntries = 1;
+        if (bufSize < (LONG)(2 + sizeof(struct AvailFonts))) return 0;
+    }
     af = (struct AvailFonts *)(base + 2);
     af->af_Type = AFF_DISK;
-    af->af_Attr.ta_Name = (UBYTE *)name;
+    af->af_Attr.ta_Name = (UBYTE *)name0;
     af->af_Attr.ta_YSize = 8;
+    if (avh->afh_NumEntries == 2) {
+        af[1].af_Type = AFF_DISK;
+        af[1].af_Attr.ta_Name = (UBYTE *)name1;
+        af[1].af_Attr.ta_YSize = 8;
+    }
     af->af_Attr.ta_Style = 0;
     af->af_Attr.ta_Flags = 0;
+    if (avh->afh_NumEntries == 2) {
+        af[1].af_Attr.ta_Style = 0;
+        af[1].af_Attr.ta_Flags = 0;
+        return 2;
+    }
     return 1;
 }
 

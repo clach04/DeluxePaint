@@ -338,11 +338,27 @@ local void DoFontMI(item,subi) int item,subi;  {
 /*----------------------------------------------------------------------*/
 /*     Prefs Menu 							*/
 /*----------------------------------------------------------------------*/
+#ifdef PORTABLE_HOST
+/* DoPrefs writes prefIT[item].IText[0] ('*'/' ') to show state. On the
+ * Amiga the literal lives in writable RAM text; on the host PE image it
+ * is in .rdata and the store faults (measured: ids 128-130 segfault in
+ * DoPrefs). Writable arrays give back the Amiga semantics; the Amiga
+ * build above is unchanged. */
+local UBYTE prefLbl0[] = " Brush Handle";
+local UBYTE prefLbl1[] = " Coordinates";
+local UBYTE prefLbl2[] = " Fast Feedback";
+local struct IntuiText prefIT[] = {
+	ITInit(prefLbl0),
+	ITInit(prefLbl1),
+	ITInit(prefLbl2)
+	};
+#else
 local struct IntuiText prefIT[] = {
 	ITInit(" Brush Handle"),
 	ITInit(" Coordinates"),
 	ITInit(" Fast Feedback")
 	};
+#endif
 
 #define  CKFLAGS TXTFLAGS/*|CHECKIT*/
 #define CkInit(next,itname) {next,0,0,MIW,MIH,CKFLAGS,NOEXCL,(APTR)itname,NOSELFILL,NOCOM, NULL,0}
