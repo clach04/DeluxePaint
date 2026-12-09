@@ -65,21 +65,18 @@ they drive the pool directly and both pass on HEAD.
 
 ## Build recipe
 
-    export PATH="/c/compilers/strawberry-perl-5.38.2.2-64bit-portable/c/bin:$PATH"
+    sh tools/build-host.sh            # clean rebuild -> build/dpaint.exe
+    sh tools/build-host.sh --test     # + blitter/pool/dupfree test exes
 
-    CF="-c -O1 -DDOWB -DPORTABLE_HOST -m64 -mwindows -Isrc -Icompat -Icompat/fakeos -Ibuild/s5"
-    # src/ and compat/: add -include compat/fakeos/amiga-stubs.h -include compat/fakeos/__chip.h
-    #          and, for all but compat/lattice.c, -include compat/fakeos/printf-stub.h
-    # compat/portable/: no force-includes
-    # -Ibuild/s5 BEFORE -Isrc (packerf.c PackRow); build/s5/iff/packer.h is
-    #          compat/iff/packer.h with PackRow's return type fixed to LONG
-
-    cp build/objs/prism.o build/prism_src.o
-    objcopy --redefine-sym main=SrcMain build/prism_src.o   # never in src/
-    ls build/objs/*.o | grep -v "objs/prism.o" > /tmp/objs.txt
-    echo build/prism_src.o >> /tmp/objs.txt
-    gcc -mwindows -o build/dpaint.exe @/tmp/objs.txt -lgdi32 -luser32
-    rm -f build/prism_src.o
+`tools/build-host.sh` is the recipe. It compiles `src/*.c` (force-included
+stubs), `compat/portable/*.c` (no force-includes) and `compat/lattice.c`
+into `build/host-objs/`, generates `build/s5/iff/packer.h` (PackRow fixed
+to LONG; `-Ibuild/s5` must precede `-Icompat` or `compat/iff/packer.h`
+wins), renames src/'s `main` to `SrcMain` in a copy (`objcopy`, never in
+`src/`), and links `build/dpaint.exe`. The old hand recipe here linked
+src-only objects from `build/objs/` and failed with undefined references;
+do not resurrect it. `build/objs/` and `build/dbg/` are stale leftovers,
+ignored by git.
 
 ## How input is tested (not in AGENTS.md)
 

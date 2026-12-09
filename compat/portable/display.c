@@ -143,13 +143,33 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_RBUTTONUP: {
         int x = (int)(short)LOWORD(lp);
         int y = (int)(short)HIWORD(lp);
-        UWORD but = 0;
-        if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) but = SELECTDOWN;
-        else but = SELECTDOWN;
+        UWORD but;
+        /* The four messages are two independent bits: down/up, and
+         * left/right. Both branches used to post SELECTDOWN, so a
+         * release looked exactly like a press and src/ never saw but
+         * return to 0: `case SELECTUP: if (but == 1)` (pane.c:383)
+         * never ran, event stayed NONE, and CallMouseProc was never
+         * called. The pointer looked dead and the picture never
+         * changed. Measured on the host, not assumed. */
+        switch (msg) {
+        case WM_LBUTTONDOWN: but = SELECTDOWN; break;
+        case WM_LBUTTONUP:   but = SELECTUP;   break;
+        case WM_RBUTTONDOWN: but = MENUDOWN;   break;
+        default:             but = MENUUP;     break;  /* WM_RBUTTONUP */
+        }
         if (w != NULL) {
             PortableSetMouse(w, (WORD)x, (WORD)y);
             PortablePostEvent(w, MOUSEBUTTONS, but, 0, NULL,
                               (WORD)x, (WORD)y);
+            /* Present on the next pump. src/ draws into the plane on
+             * BDOWN/MOVED/BUP (pane.c DoMessage) but nothing ever
+             * invalidated the window, and PresentWindow runs only on
+             * WM_PAINT, so a drag drew into an invisible plane:
+             * measured on the host (pixprobe2: 0 bytes differ before
+             * InvalidateRect, 192 after). Invalidating here is the
+             * v1 present hook; a draw-driven one belongs with the
+             * refresh work. */
+            InvalidateRect(hwnd, NULL, FALSE);
         }
         return 0;
     }
@@ -159,6 +179,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (w != NULL) {
             PortableSetMouse(w, (WORD)x, (WORD)y);
             PortablePostEvent(w, MOUSEMOVE, 0, 0, NULL, (WORD)x, (WORD)y);
+            InvalidateRect(hwnd, NULL, FALSE);
         }
         return 0;
     }
