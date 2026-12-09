@@ -46,8 +46,10 @@ are v1 scope cuts, listed in `docs/audit/portable-v1-plan.md`.
 - `ShowTitle` is a no-op: the v1 window keeps its title bar.
 - `SetPointer` and `ClearPointer` are no-ops: no Amiga sprite becomes a
   Win32 cursor.
-- `OnMenu` and `OffMenu` map `(menunum >> 5)` to a top-level menu and
-  toggle MFS_ENABLED.
+- `OnMenu` and `OffMenu` decode src/'s packed code as
+  item=`code>>5`, menu=`code&31` (menu.c `ModeMINum` packs item high)
+  and toggle that item inside its popup. Decoding `code>>5` as a
+  top-level menu position greyed Picture/Mode at startup (measured).
 - No requester. `AutoRequest`, `Request`, `InitRequester`,
   `ModifyIDCMP`, `PutDiskObject` and `GetPrefs` are not implemented;
   the three requesters stay a v1 cut.

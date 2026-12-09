@@ -481,20 +481,34 @@ void ClearMenuStrip(struct Window *w) {
     DrawMenuBar(pw->hwnd);
 }
 
+/* src/ passes a packed code, and the only caller (menu.c SetModeMenu)
+ * packs it transposed versus a menu pick: ModeMINum(j) = (j<<5)|2,
+ * item in the high bits, menu number in the low bits. Decoding with
+ * >>5 gave the ITEM index, which was then used as a top-level menu
+ * position - OffMenu for mode 0 greyed the whole Picture menu and
+ * mode 2 greyed Mode (measured by menu-state probe: startup states
+ * 0x3 on Picture and Mode only; Load Fonts rebuilt the menu via
+ * SetMenuStrip and masked it). Decode item=code>>5, menu=code&31 and
+ * toggle that item inside its popup, which is what OffMenu means. */
 static void SetMenuEnabled(struct Window *w, WORD menunum, BOOL on) {
     struct PortableWindow *pw;
     MENUITEMINFOA mii;
-    int i;
+    HMENU sub;
+    int menu, item;
     assert(w != NULL);
     pw = w->portable;
     assert(pw != NULL && pw->menu != NULL);
-    i = menunum >> 5;
+    menu = menunum & 31;
+    item = (menunum >> 5) & 31;
+    if (menu < 0 || menu >= GetMenuItemCount(pw->menu)) return;
+    sub = GetSubMenu(pw->menu, menu);
+    assert(sub != NULL);
+    if (item < 0 || item >= GetMenuItemCount(sub)) return;
     memset(&mii, 0, sizeof(mii));
     mii.cbSize = sizeof(mii);
     mii.fMask  = MIIM_STATE;
     mii.fState = on ? MFS_ENABLED : MFS_DISABLED;
-    if (i < 0 || i >= GetMenuItemCount(pw->menu)) return;
-    SetMenuItemInfo(pw->menu, (UINT)i, TRUE, &mii);
+    SetMenuItemInfo(sub, (UINT)item, TRUE, &mii);
     DrawMenuBar(pw->hwnd);
 }
 
