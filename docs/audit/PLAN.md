@@ -367,6 +367,15 @@ cycling, printer, Workbench icons, requesters, overlays, beam sync.
 
 Done: a checklist in the commit message, each line marked verified.
 
+Step 9 task 1 is done (commit `9d47bf8`): all 26 menu items probed
+one process per item — no crash, no hang, Quit works, ESC dismissable.
+Follow-ups since (`560ef6c` menu enabling, `eeaa80a` pen/minterm
+semantics, `4e1b20e` __chip byte-swap, `39819d6` 8x8 font, `27e19fb`
+presentation flip + menu offset) are recorded in
+`docs/audit/NEXT-SESSION.md`, which also lists the current open
+visual issues (panel placement, strip "Color" text, palette pane,
+tool clicks). Read that file first in a new session.
+
 ## Known defects (do not fix)
 
 | Where | Defect |
