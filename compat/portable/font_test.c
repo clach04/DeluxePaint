@@ -80,7 +80,10 @@ int main(void) {
     adv = TextLength(&rp, "HELLO", 5);
     fprintf(stdout, "     TextLength(HELLO)=%d TxH=%d TxB=%d\n",
             adv, rp.TxHeight, rp.TxBaseline);
-    CHECK(adv > 0 && adv < 5 * 8, "advance is real font extent, not len*8");
+    /* Built-in 8x8 at YSize 8: exact topaz metrics, advance 8/char. */
+    CHECK(adv == 5 * 8, "bitmap font advance is len*8 exactly");
+    CHECK(rp.TxHeight == 8 && rp.TxWidth == 8 && rp.TxBaseline == 7,
+          "topaz metrics TxH=8 TxW=8 TxB=7");
 
     Move(&rp, 10, 20);            /* baseline y=20 */
     Text(&rp, "HELLO", 5);
@@ -104,10 +107,10 @@ int main(void) {
     Move(&rp, 10, 20);
     Text(&rp, "I", 1);
     adv2 = TextLength(&rp, "I", 1);
-    /* Glyph box only: rows baseline-TxBaseline..+descent = 14..22
-     * (TxBaseline=6). JAM2 must not touch outside extent x height;
-     * rows above the box keep their 0xff fill by design. */
-    CHECK(countBox(10, 14, 10 + adv2, 22) == 0, "JAM2 bg pen 0 clears box");
+    /* Glyph box only: rows baseline-7 .. baseline+1 = 13..21.
+     * JAM2 must not touch outside extent x height; rows above the
+     * box keep their 0xff fill by design. */
+    CHECK(countBox(10, 13, 10 + adv2, 21) == 0, "JAM2 bg pen 0 clears box");
 
     /* Empty string. */
     CHECK(TextLength(&rp, "", 0) == 0, "empty string length 0");
