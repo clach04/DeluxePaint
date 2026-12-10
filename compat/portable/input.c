@@ -111,6 +111,10 @@ static void InitPools(void) {
         memset(&gProcess, 0, sizeof(gProcess));
         gProcess.pr_Node.ln_Type = NT_TASK;
         gProcess.pr_Node.ln_Name = "DeluxePaint";
+        /* Released-button state at startup: bits set means up.
+         * Zero-init left ciapra bit 6 clear, i.e. MouseBut()==1
+         * before any event. PortablePostEvent refreshes per event. */
+        PortableUpdateCia();
     }
 }
 
@@ -487,6 +491,21 @@ void PortablePostEvent(struct Window *w, UWORD class, UWORD code,
                        UWORD qualifier, void *address, WORD x, WORD y) {
     struct Message *m;
     assert(w != NULL);
+    /* Refresh the CIA button bits on every posted event. The comment
+     * on PortableUpdateCia claimed display.c called it "on the way
+     * past"; nothing did, so ciaa.ciapra stayed 0 and MouseBut()
+     * read "left button held" forever (AbortIMode -> IM_null path).
+     * init also needs the released state, see InitPools. */
+    PortableUpdateCia();
+    /* IDCMP gating: posting a class the window never subscribed to
+     * is worse than dropping it. The main window does not request
+     * MOUSEMOVE (dpinit.c IDCMPFlags); PListen polls MouseX for
+     * motion instead. Posting MOUSEMOVE anyway made DoMessage eat
+     * each move (no case for it, falls through ReplyMsg) and
+     * PListen's finish: copied lastx/msx, so step (3) never saw
+     * motion: drags frozen, measured nx stuck at down-point. */
+    if ((w->IDCMPFlags & (UWORD)class) == 0 && (UWORD)class != MENUVERIFY)
+        return;
     if (w->UserPort == NULL) return;
     m = PortableAllocMsg();
     /* A NULL here is the pool exhausted, which is src/ not replying to

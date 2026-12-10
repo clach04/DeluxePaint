@@ -58,6 +58,7 @@ void  PortableSignal(ULONG sigBits);
 BOOL  PortableForbidding(void);
 void  PortablePostEvent(struct Window *w, UWORD class, UWORD code,
                         UWORD qualifier, void *address, WORD x, WORD y);
+void  PortableUpdateCia(void);
 BOOL  PortablePumpWait(unsigned long ms);
 
 #endif

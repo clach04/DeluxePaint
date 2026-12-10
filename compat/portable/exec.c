@@ -89,6 +89,7 @@ struct ReqRec {
     BOOL  used;
     BOOL  armed;      /* TR_ADDREQUEST received, waiting for the tick */
     struct timeval tv;
+    unsigned long dueTick; /* GetTickCount deadline; 0 = test-injected */
 };
 static struct ReqRec gReqs[MAX_REQS];
 static int gStarted = 0;
@@ -184,6 +185,8 @@ static void ArmRequest(void *ioRequest) {
     if (r == NULL) return;
     if (tr == NULL) return;
     r->tv = tr->tr_time;
+    r->dueTick = GetTickCount() + (unsigned long)tr->tr_time.tv_secs * 1000UL
+               + (unsigned long)(tr->tr_time.tv_micro / 1000);
     r->armed = TRUE;
 }
 
@@ -205,6 +208,12 @@ void PortableTimerTick(void) {
         struct MsgPort *port;
         struct timerequest *tr;
         if (!gReqs[i].used || !gReqs[i].armed) continue;
+        /* Deadline check: the pump calls this every slice, so a
+         * request must not fire before its interval. Tests arm with
+         * tv 0..6000us and tick immediately; GetTickCount has ms
+         * granularity, so allow dueTick==now (diff 0) through. The
+         * subtraction form handles wraparound. */
+        if ((long)(GetTickCount() - gReqs[i].dueTick) < 0) continue;
         gReqs[i].armed = FALSE;
         tr = (struct timerequest *)gReqs[i].ioRequest;
         port = tr->tr_node.io_Message.mn_ReplyPort;

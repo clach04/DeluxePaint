@@ -10,6 +10,7 @@
  * The three Portable text entry points are declared in font.h for
  * other callers; repeat their prototypes here (no Win32 types). */
 void  PortableMove(struct RastPort *rp, WORD x, WORD y);
+void  PortableCursor(struct RastPort *rp, WORD *x, WORD *y);
 void  PortableText(struct RastPort *rp, const char *str, WORD len);
 WORD  PortableTextLength(struct RastPort *rp, const char *str, WORD len);
 #include <assert.h>
@@ -197,7 +198,27 @@ WORD TextLength(struct RastPort *rp, const char *str, WORD len) {
     }
 
 void Draw(struct RastPort *rp, WORD x, WORD y) {
-    WritePixel(rp, x, y);
+    /* Amiga Draw lines from the cursor to (x,y) and moves the cursor.
+     * The old stub wrote a single pixel, so PLine (geom.c:50, used by
+     * the draw tool with usePen==0) left endpoints only: drags showed
+     * +1 net bit. Bresenham here; cursor read via PortableCursor. */
+    WORD cx, cy;
+    int x0, y0, x1, y1, dx, dy, err, sx, sy, e2;
+    PortableCursor(rp, &cx, &cy);
+    x0 = cx; y0 = cy; x1 = x; y1 = y;
+    dx = x1 >= x0 ? x1 - x0 : x0 - x1;
+    dy = y1 >= y0 ? y0 - y1 : y1 - y0;
+    sx = x0 < x1 ? 1 : -1;
+    sy = y0 < y1 ? 1 : -1;
+    err = dx + dy;
+    for (;;) {
+        WritePixel(rp, (WORD)x0, (WORD)y0);
+        if (x0 == x1 && y0 == y1) break;
+        e2 = 2 * err;
+        if (e2 >= dy) { if (x0 == x1) break; err += dy; x0 += sx; }
+        if (e2 <= dx) { if (y0 == y1) break; err += dx; y0 += sy; }
+    }
+    PortableMove(rp, x, y);
     }
 
 void DrawImage(struct RastPort *rp, void *image, WORD x, WORD y) {

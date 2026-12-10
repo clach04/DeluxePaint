@@ -445,6 +445,15 @@ void PortableMove(struct RastPort *rp, WORD x, WORD y) {
     s->y = y;
 }
 
+void PortableCursor(struct RastPort *rp, WORD *x, WORD *y) {
+    struct TextSlot *s;
+    Start();
+    assert(rp != NULL && x != NULL && y != NULL);
+    s = FontSlot(rp);
+    *x = s->x;
+    *y = s->y;
+}
+
 WORD PortableTextLength(struct RastPort *rp, const char *str, WORD len) {
     struct TextFont *tf;
     HDC dc;

@@ -29,18 +29,30 @@
 #define SIMPLE_REFRESH 0x0000
 #define NOCAREREFRESH  0x0000
 
-/* ---- intuition/intuition.h: IDCMP flags ---- */
-#define RAWKEY         0x0001
-#define MOUSEBUTTONS   0x0002
-#define MOUSEMOVE      0x0004
-#define MENUVERIFY     0x0004
-#define MENUPICK       0x0008
-#define NEWSIZE        0x0008
-#define CHANGEWINDOW   0x0010
-#define REFRESHWINDOW  0x0080
-#define ACTIVEWINDOW   0x0100
-#define INACTIVEWINDOW 0x0200
-#define CLOSEWINDOW    0x0400
+/* ---- intuition/intuition.h: IDCMP flags ----
+ * One namespace serves both IDCMPFlags bits and IntuiMessage.Class:
+ * the bit you subscribe with is the Class you receive. Values are the
+ * NDK's. The old block here had MOUSEMOVE == MENUVERIFY == 0x0004,
+ * so every WM_MOUSEMOVE posted Class 0x0004, DoMessage took
+ * `case MENUVERIFY: inMenu = YES`, and CallMouseProc never ran again:
+ * tools dead, panel frozen, measured with inMenu sampled in-process.
+ * GADGETDOWN/GADGETUP stay in amiga-stubs.h (0x0010/0x0020 here too). */
+#define SIZEWINDOW     0x0001
+#define REFRESHWINDOW  0x0002
+#define MOUSEBUTTONS   0x0004
+#define MOUSEMOVE      0x0008
+#define GADGETDOWN     0x0010
+#define GADGETUP       0x0020
+#define REQSET         0x0040
+#define MENUPICK       0x0080
+#define CLOSEWINDOW    0x0100
+#define NEWSIZE        0x0200
+#define MENUVERIFY     0x0400
+#define INTUITICKS     0x0800
+#define ACTIVEWINDOW   0x1000
+#define INACTIVEWINDOW 0x2000
+#define RAWKEY         0x4000
+#define CHANGEWINDOW   0x8000
 
 /* ---- intuition/intuition.h: menu and gadget flags ---- */
 #define MENUENABLED    0x0001

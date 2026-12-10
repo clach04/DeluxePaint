@@ -58,8 +58,9 @@
 #endif
 #define NT_MSGPORT 0
 #define NT_INTERRUPT 1
-#define MENUVERIFY 0x0004
-#define MENUPICK 0x0008
+/* MENUVERIFY/MENUPICK live in portable/display.h (NDK IDCMP values:
+ * 0x0400/0x0080). A second copy here had MENUVERIFY at 0x0004, the
+ * MOUSEMOVE bit, which froze input; do not reintroduce it. */
 #define PROPGADGET 0x0000
 #define SIMPLE_REFRESH 0x0000
 #define NOCAREREFRESH 0x0000
@@ -172,8 +173,8 @@ struct Requester {
  * is how the two halves drift. Only the names display.h does not
  * define are left. */
 #define CHECKIT       0x0010
-#define GADGETUP      0x0002
-#define GADGETDOWN    0x0004
+/* GADGETUP/GADGETDOWN are in portable/display.h now (NDK 0x0020/0x0010);
+ * stubs copies at 0x0002/0x0004 collided with MOUSEBUTTONS/MOUSEMOVE. */
 
 /* ---- libraries/dos.h ----
  * The modes, the seek modes, the lock modes, FileInfoBlock, DateStamp

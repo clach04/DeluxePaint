@@ -16,6 +16,7 @@
 #include <string.h>
 #include "portable/display.h"
 #include "portable/input.h"
+#include "portable/exec.h"
 
 struct PortableScreen {
     HBITMAP dib;     /* 24bpp, 640x400, bottom-up; B,G,R per pixel */
@@ -28,7 +29,7 @@ struct PortableScreen {
 struct PortableWindow {
     HWND hwnd;
     HMENU menu;
-    int menuH;   /* Win32 menu bar height; picture presents below it */
+    int menuH;   /* always 0 since presentation fix: see OpenWindow */
 };
 
 static HINSTANCE gInst;
@@ -107,13 +108,15 @@ static void PresentWindow(struct Window *w) {
     assert(mem != NULL);
     old = (HBITMAP)SelectObject(mem, ps->dib);
     GetClientRect(pw->hwnd, &rc);
-    /* Present below the Win32 menu bar (pw->menuH). The window is
-     * grown by menuH at creation so the whole plane fits: plane
-     * row 0 lands at client y=menuH, bottom row at client bottom.
-     * Without this the bottom menuH plane rows were clipped and
-     * the top strip hid under the menu (measured). Mouse coords
-     * subtract the same offset in WndProc. */
-    BitBlt(dc, 0, pw->menuH, rc.right, rc.bottom - pw->menuH, mem, 0, 0, SRCCOPY);
+    /* Present at client (0,0): client == plane size. The old code
+     * grew the window by menuH but defined menuH as SM_CYMENU (20)
+     * while the client stayed plane-sized, so plane row 0 landed at
+     * client y=20, the bottom 20 plane rows clipped, and every click
+     * was 20px above the picture (measured in screenshots). The Win32
+     * menu band is reserved by the window manager above the client
+     * area; a borderless WS_POPUP client starts below it. No offset
+     * is needed anywhere: WndProc uses lp coords as-is. */
+    BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
     SelectObject(mem, old);
     DeleteDC(mem);
     ReleaseDC(pw->hwnd, dc);
@@ -149,10 +152,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONUP:
     case WM_RBUTTONUP: {
         int x = (int)(short)LOWORD(lp);
-        /* Client y includes the menu bar band; plane y starts below
-         * it (see PresentWindow). */
-        int y = (int)(short)HIWORD(lp) - (w != NULL && w->portable != NULL
-                                          ? ((struct PortableWindow *)w->portable)->menuH : 0);
+        /* Client == plane (see PresentWindow): no offset. */
+        int y = (int)(short)HIWORD(lp);
         UWORD but;
         /* The four messages are two independent bits: down/up, and
          * left/right. Both branches used to post SELECTDOWN, so a
@@ -185,8 +186,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEMOVE: {
         int x = (int)(short)LOWORD(lp);
-        int y = (int)(short)HIWORD(lp) - (w != NULL && w->portable != NULL
-                                          ? ((struct PortableWindow *)w->portable)->menuH : 0);
+        int y = (int)(short)HIWORD(lp);
         if (w != NULL) {
             PortableSetMouse(w, (WORD)x, (WORD)y);
             PortablePostEvent(w, MOUSEMOVE, 0, 0, NULL, (WORD)x, (WORD)y);
@@ -583,18 +583,27 @@ struct Window *OpenWindow(struct NewWindow *nw) {
      * arrives from the close box and from Alt+F4. */
     style = (nw->Flags & BORDERLESS) ? (DWORD)(WS_POPUP | WS_SYSMENU)
                                      : (DWORD)WS_OVERLAPPEDWINDOW;
-    /* Grow the OUTER rect by the menu bar height so the CLIENT area
-     * is exactly Width x Height (the Amiga plane size): the Win32
-     * menu then sits above the picture instead of over its top
-     * rows, and no bottom rows clip. pw->menuH is the same value
-     * PresentWindow/WndProc use. SM_CYMENU is the menu bar height
-     * incl. padding at current DPI. */
-    pw->menuH = GetSystemMetrics(SM_CYMENU);
-    assert(pw->menuH > 0);
-    pw->hwnd = CreateWindowExA(0, gClass, title, style,
+    /* Client area is exactly Width x Height (the Amiga plane size).
+     * The old code grew the outer rect by SM_CYMENU here while
+     * PresentWindow Bltd at y=menuH into a client that was already
+     * plane-sized: 20px dead band on top, 20 rows clipped below,
+     * clicks 20px high. menuH stays as a field (always 0) so the
+     * struct shape does not churn; nothing subtracts it any more. */
+    pw->menuH = 0;
+    {
+        /* CreateWindowEx size is the OUTER rect. Passing plane size
+         * directly shrank the client by the menu band (320x180 for a
+         * 320x200 plane, measured): bottom 20 rows unreachable.
+         * AdjustWindowRect gives the outer size for a client of
+         * exactly Width x Height, menu included. */
+        RECT wr;
+        wr.left = 0; wr.top = 0; wr.right = w->Width; wr.bottom = w->Height;
+        AdjustWindowRect(&wr, style, TRUE);
+        pw->hwnd = CreateWindowExA(0, gClass, title, style,
                                CW_USEDEFAULT, CW_USEDEFAULT,
-                               w->Width, w->Height + pw->menuH,
+                               wr.right - wr.left, wr.bottom - wr.top,
                                NULL, NULL, gInst, NULL);
+    }
     assert(pw->hwnd != NULL);
     SetWindowLongPtr(pw->hwnd, GWLP_USERDATA, (LONG_PTR)w);
 
@@ -754,6 +763,12 @@ BOOL PortablePumpWait(DWORD ms) {
     MSG msg;
     BOOL quit = FALSE;
     DWORD until = GetTickCount() + ms;
+    /* Timer device: exec.c arms requests with deadlines; nobody
+     * called PortableTimerTick on the host path, so PListen's
+     * Wait(timer|mouse) only ever woke on mouse. Fire due ticks
+     * each pump slice (WAITTIME is 6000us in pane.c; sub-ms
+     * granularity is not needed for v1). */
+    PortableTimerTick();
     for (;;) {
         while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) { gDone = TRUE; return TRUE; }

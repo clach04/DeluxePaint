@@ -88,6 +88,7 @@ WORD  PortableFontHeight(struct RastPort *rp);
 void  PortableSetFont(struct RastPort *rp, struct TextFont *font);
 struct TextFont *PortableFontOf(struct RastPort *rp);
 void  PortableMove(struct RastPort *rp, WORD x, WORD y);
+void  PortableCursor(struct RastPort *rp, WORD *x, WORD *y);
 void  PortableText(struct RastPort *rp, const char *str, WORD len);
 WORD  PortableTextLength(struct RastPort *rp, const char *str, WORD len);
 
