@@ -49,10 +49,21 @@ rm -rf "$OBJ"
 mkdir -p "$OBJ/src" "$OBJ/portable"
 
 echo "build-host: src/*.c"
+# __chip SHORT/UWORD data blocks (icons, sprites, pen strip) hold
+# big-endian words consumed BYTEWISE (BltTemplate, plane pointers).
+# On this little-endian host the literals must be byte-swapped in a
+# generated copy or the images garble (measured: panel icons).
+# tools/byteswap-chip.pl does exactly the __chip blocks; src/ untouched.
+mkdir -p build/gen
 for f in src/*.c; do
   b=$(basename "$f" .c)
+  srcfile="$f"
+  if grep -qE '__chip[[:space:]]+(short|SHORT|UWORD|USHORT)[[:space:]]' "$f"; then
+    perl tools/byteswap-chip.pl "$f" > "build/gen/$b.c"
+    srcfile="build/gen/$b.c"
+  fi
   gcc -c $BASE $INC $STUBS -include compat/fakeos/printf-stub.h \
-      -o "$OBJ/src/$b.o" "$f"
+      -o "$OBJ/src/$b.o" "$srcfile"
 done
 
 echo "build-host: compat/portable/*.c (non-test)"
