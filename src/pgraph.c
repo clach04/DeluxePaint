@@ -9,13 +9,27 @@
 
 #include <system.h>
 #include <prism.h>
+#ifdef PORTABLE_HOST
+#include <assert.h>
+#endif
 
 #define local static
 
 extern SHORT xShft,yShft;
 
 /* ------  The Current Destination RastPort and Clip Box ---- */
+#ifdef PORTABLE_HOST
+/* Host stack is larger than the Amiga's 4: startup leaves depth 4
+ * (permanently full), so every balanced panel push/pop already
+ * wrote one slot past a 4-entry array. 32 gives headroom for the
+ * legitimate transient depth (base 4 + temporaries) and, with the
+ * bounds assert in PushGrDest, fails loudly instead of corrupting
+ * adjacent globals if a future path leaks pushes. The Amiga build
+ * keeps 4, exactly as dropped. */
+#define NGRSTACK 32
+#else
 #define NGRSTACK 4
+#endif
 
 struct RastPort *rpStack[NGRSTACK];
 Box clbStack[NGRSTACK];
@@ -43,6 +57,13 @@ SetClipBox(r) Box *r; {
     }
 
 PushGrDest(rp,clBox) struct RastPort *rp; Box *clBox; {
+#ifdef PORTABLE_HOST
+    /* Bounds: slots are [0, NGRSTACK). A push past the end would
+     * overwrite adjacent globals (measured: grStPtr 4->7->10 past
+     * a 4-entry stack, before the PopGrDest fix below). Fail here,
+     * at the push site, rather than corrupting silently. */
+    assert(grStPtr >= 0 && grStPtr < NGRSTACK);
+#endif
     rpStack[grStPtr] = curRP;
     clbStack[grStPtr] = clipBox;
     curRP = rp;
@@ -73,15 +94,22 @@ PushGrDest(rp,clBox) struct RastPort *rp; Box *clBox; {
     
 PopGrDest() {
     grStPtr--;
-    curRP = rpStack[grStPtr];
 #ifdef PORTABLE_HOST
-    /* See PushGrDest. Popping an empty stack, or one whose entry is
-     * NULL, must not leave curRP NULL: UpdtCach calls PopGrDest then
-     * PushGrDest, and a NULL curRP between them faults on the next
-     * canvas.bm read. */
-    if (curRP == NULL) { grStPtr++; return; }
+    /* Empty-stack pop (counter went below zero): undo, keep curRP.
+     * This is the ONLY case that undoes. The old guard also undid
+     * on a NULL entry, but the bottom entry is legitimately NULL
+     * (saved at the first push, before mainRP existed), so every
+     * balanced pop reaching the bottom leaked +1: measured
+     * grStPtr 4->7->10 over two F9 toggles, writing past rpStack.
+     * A legitimate NULL entry now restores the stand-in instead,
+     * and the counter stays decremented. UpdtCach (Pop then Push)
+     * never draws into the stand-in. */
+    if (grStPtr < 0) { grStPtr++; return; }
+    curRP = rpStack[grStPtr];
+    if (curRP == NULL) curRP = &gPendingRP;
     canvas.bm = curRP->BitMap;
 #else
+    curRP = rpStack[grStPtr];
     canvas.bm = curRP->BitMap;
 #endif
     SetClipBox(&clbStack[grStPtr]);
