@@ -227,12 +227,151 @@ static void test_pen_semantics(void) {
     printf("ok  pen_semantics: pen0 clears box only, pen5 lands in planes 0+2\n");
 }
 
+/* RectFill minterms + pattern (Defect 6). SetXorFgPen writes
+ * 0x6A/0xAA per plane; old RectFill painted pen bits, so a button
+ * press DOWN then UP both painted white and the icon stayed solid.
+ * Channel map must give: 0xCC copy source, 0xAA dest, 0x6A dest^src,
+ * for every (dest,source). Patterns: JAM1 hole leaves dest, source =
+ * FgPen bit on pattern 1; JAM2 source = FgPen/BgPen bit by pattern.
+ * COMPLEMENT flips all planes ignoring pen/pattern/minterms. */
+static void test_rectfill_minterm_pattern(void) {
+    static const UWORD checkpat[8] = {0xaaaa,0x5555,0xaaaa,0x5555,
+                                      0xaaaa,0x5555,0xaaaa,0x5555};
+    static const UBYTE mts[3] = {0xCC, 0xAA, 0x6A};
+    struct BitMap *bm = mk(32, 8);
+    struct RastPort rp;
+    WORD x, y;
+    int mi, d, s;
+    InitRastPort(&rp);
+    rp.BitMap = bm;
+    bm->Depth = 2;
+    bm->Planes[1] = (PLANEPTR)AllocMem((ULONG)bm->BytesPerRow * 8, MEMF_CLEAR);
+    assert(bm->Planes[1] != NULL);
+
+    /* Truth tables, plane 0 only (plane 1 = NOOP guard below). */
+    for (mi = 0; mi < 3; mi++)
+        for (d = 0; d <= 1; d++)
+            for (s = 0; s <= 1; s++) {
+                int want, got;
+                memset(bm->Planes[0], 0, (size_t)bm->BytesPerRow * 8);
+                memset(bm->Planes[1], 0, (size_t)bm->BytesPerRow * 8);
+                if (d) bm->Planes[0][0] |= 0x80;
+                bm->Planes[1][0] |= 0x80;   /* plane1 dest=1, must stay 1 */
+                rp.FgPen = s; rp.BgPen = 0; rp.DrawMode = JAM1;
+                rp.AreaPtrn = NULL; rp.AreaPtSz = 0;
+                rp.minterms[0] = mts[mi];
+                rp.minterms[1] = 0xAA;
+                RectFill(&rp, 0, 0, 0, 0);
+                got = (bm->Planes[0][0] & 0x80) != 0;
+                want = (mts[mi] == 0xCC) ? s : (mts[mi] == 0xAA) ? d : (d ^ s);
+                if (got != want) {
+                    printf("FAIL minterm %02x d=%d s=%d want %d got %d\n",
+                           mts[mi], d, s, want, got);
+                    assert(0);
+                }
+                if ((bm->Planes[1][0] & 0x80) == 0) {
+                    printf("FAIL NOOP plane1 touched mt=%02x d=%d s=%d\n", mts[mi], d, s);
+                    assert(0);
+                }
+            }
+
+    /* Press/release round trip: SetXorFgPen(pen=1) twice restores. */
+    memset(bm->Planes[0], 0, (size_t)bm->BytesPerRow * 8);
+    memset(bm->Planes[1], 0, (size_t)bm->BytesPerRow * 8);
+    bm->Planes[0][0] = 0xAA;      /* icon-ish bits */
+    bm->Planes[1][0] = 0x55;
+    {
+        UBYTE keep0 = bm->Planes[0][0], keep1 = bm->Planes[1][0];
+        int k;
+        rp.FgPen = 1; rp.BgPen = 0; rp.DrawMode = JAM1;
+        for (k = 0; k < 2; k++) {
+            /* SetXorFgPen verbatim (prism.c:312). */
+            SHORT pen = rp.FgPen, bit = 1; SHORT i;
+            for (i = 0; i < rp.BitMap->Depth; i++) {
+                rp.minterms[i] = (bit & pen) ? 0x6A : 0xAA;
+                bit <<= 1;
+            }
+            RectFill(&rp, 0, 0, 7, 0);
+        }
+        if (bm->Planes[0][0] != keep0 || bm->Planes[1][0] != keep1) {
+            printf("FAIL xor roundtrip p0 %02x/%02x p1 %02x/%02x\n",
+                   bm->Planes[0][0], keep0, bm->Planes[1][0], keep1);
+            assert(0);
+        }
+        /* SetDrMd resets minterms: ordinary fill paints pen again. */
+        SetDrMd(&rp, JAM2);
+        rp.FgPen = 0;
+        RectFill(&rp, 0, 0, 7, 0);
+        if (bm->Planes[0][0] != 0 || bm->Planes[1][0] != 0) {
+            printf("FAIL SetDrMd reset: fill did not paint pen0\n");
+            assert(0);
+        }
+    }
+
+    /* COMPLEMENT: TempXOR path (pen 31, solid) flips every plane. */
+    SetDrMd(&rp, JAM2);
+    rp.FgPen = 31; rp.BgPen = 0; rp.DrawMode = COMPLEMENT;
+    rp.AreaPtrn = NULL;
+    memset(bm->Planes[0], 0, (size_t)bm->BytesPerRow * 8);
+    memset(bm->Planes[1], 0, (size_t)bm->BytesPerRow * 8);
+    bm->Planes[0][bm->BytesPerRow] = 0xAA; bm->Planes[1][bm->BytesPerRow] = 0x55;
+    RectFill(&rp, 0, 1, 7, 1);
+    if (bm->Planes[0][bm->BytesPerRow] != 0x55 || bm->Planes[1][bm->BytesPerRow] != 0xAA) {
+        printf("FAIL COMPLEMENT p0 %02x p1 %02x\n", bm->Planes[0][bm->BytesPerRow], bm->Planes[1][bm->BytesPerRow]);
+        assert(0);
+    }
+
+    /* Patterns: checkpat via SetAfPt. JAM1 pen1: pattern 1 -> 1,
+     * hole -> dest kept. JAM2 fg1/bg0: pattern 1 -> 1, hole -> 0. */
+    {
+        static const UBYTE wantJ1[2] = {0xFF, 0x55};  /* dest 0xAA kept on holes */
+        static const UBYTE wantJ2[2] = {0xAA, 0x55};
+        int mode;
+        (void)wantJ1;
+        for (mode = 0; mode < 2; mode++) {
+            memset(bm->Planes[0], 0, (size_t)bm->BytesPerRow * 8);
+            memset(bm->Planes[1], 0, (size_t)bm->BytesPerRow * 8);
+            for (y = 0; y < 2; y++) bm->Planes[0][y*bm->BytesPerRow] = 0xAA;
+            rp.FgPen = 1; rp.BgPen = 0;
+            SetDrMd(&rp, mode ? JAM2 : JAM1);
+            SetAfPt(&rp, (UWORD *)checkpat, 3);
+            if (rp.AreaPtSz != 3) { printf("FAIL AreaPtSz=%u\n", rp.AreaPtSz); assert(0); }
+            RectFill(&rp, 0, 0, 7, 1);
+            /* row0 pat 0xAAAA == dest 0xAA: JAM1 (set on 1s, keep
+             * holes) and JAM2 (bg=0 on holes) both leave 0xAA. */
+            if (bm->Planes[0][0] != wantJ2[0]) {
+                printf("FAIL pattern JAM%d row0 got %02x\n", mode+1, bm->Planes[0][0]);
+                assert(0);
+            }
+            /* row1 pat 0x5555: JAM1 pen1 -> holes keep dest 0xAA bits
+             * at odd x, pattern 1s at even x set -> 0xFF.
+             * JAM2 -> 0x55. */
+            if (bm->Planes[0][bm->BytesPerRow] != (mode ? wantJ2[1] : (UBYTE)0xFF)) {
+                printf("FAIL pattern JAM%d row1 got %02x\n", mode+1,
+                       bm->Planes[0][bm->BytesPerRow]);
+                assert(0);
+            }
+            /* plane1 (pen bit 0, bg 0): JAM1 sets 0 on pat1 only
+             * (dest was 0) -> stays 0; JAM2 -> 0. Just assert clean. */
+            if (bm->Planes[1][0] != 0 || bm->Planes[1][bm->BytesPerRow] != 0) {
+                printf("FAIL pattern plane1 dirty JAM%d\n", mode+1);
+                assert(0);
+            }
+            (void)x;
+        }
+    }
+    FreeMem(bm->Planes[1], (ULONG)bm->BytesPerRow * 8);
+    kfree(bm);
+    printf("ok  rectfill_minterm_pattern: 0xCC/0xAA/0x6A tables, xor roundtrip, SetDrMd reset, COMPLEMENT, JAM1/JAM2 checkpat\n");
+}
+
 int main(void) {
     test_all_columns();
     test_blt_template();
     test_bltbitmaptopdown();
     test_pen_semantics();
     test_bltbitmap_minterm();
+    test_rectfill_minterm_pattern();
     printf("gfx_test: all S2 checks passed\n");
     return 0;
 }

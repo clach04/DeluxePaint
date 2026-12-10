@@ -69,6 +69,12 @@ void InitRastPort(struct RastPort *rp) {
      * format table allows (fmtMode/MaxDepth) and the array is never read
      * back by src/, only written, so one per RastPort is enough. */
     rp->minterms = &gMinterms[i][0];
+    {
+        int p;
+        /* Normal fill: copy the source bit. SetXorFgPen overwrites
+         * these per plane; SetDrMd (below) restores them. */
+        for (p = 0; p < 8; p++) gMinterms[i][p] = REPOP;
+    }
     }
 
 /* ---- state ---- */
@@ -80,11 +86,27 @@ void SetRast(struct RastPort *rp, WORD color) {
 
 void SetAPen(struct RastPort *rp, WORD pen) { rp->FgPen = pen; }
 void SetBPen(struct RastPort *rp, WORD pen) { rp->BgPen = pen; }
-void SetDrMd(struct RastPort *rp, UBYTE mode) { rp->DrawMode = mode; }
+void SetDrMd(struct RastPort *rp, UBYTE mode) {
+    rp->DrawMode = mode;
+    /* On the Amiga, graphics.lib keeps the per-plane minterms in
+     * step with the draw mode: SetXorFgPen (prism.c:312,
+     * palette.c:682) writes 0x6A/0xAA into rp->minterms for one
+     * XOR fill, and every caller follows it with SetDrMd back to
+     * JAM1/JAM2 (ctrpan.c:80, palette.c:727, symreq.c:291). src/
+     * never resets minterms itself, so this is the reset: normal
+     * fill copies the source bit (REPOP) in every plane. COMPLEMENT
+     * needs no minterm here; RectFill handles it directly. */
+    if (rp->minterms != NULL) {
+        int p;
+        for (p = 0; p < 8; p++) rp->minterms[p] = REPOP;
+    }
+    }
 
 void SetAfPt(struct RastPort *rp, UWORD *pattern, WORD size) {
     rp->AreaPtrn = pattern;
-    (void)size;
+    /* AreaPtSz is the pattern height as 2^size rows (src sets 0 for
+     * the 1-row solidpat, 3 for checkpat; pgraph.c:127). */
+    rp->AreaPtSz = (UWORD)(size < 0 ? 0 : size);
     }
 
 void SetOPen(struct RastPort *rp, UWORD op) { (void)rp; (void)op; }
@@ -168,17 +190,77 @@ void AreaEnd(struct RastPort *rp) {
 
 /* ---- rectangles, lines, text ---- */
 
-/* RectFill fills with FgPen (per plane, via WritePixel). It used to
- * whitewash every rectangle because WritePixel ignored the pen.
- * Patterned fills (AreaPtrn) are still not honoured here - that is
- * the fill-pattern task; solid pen fill is what startup uses. */
+/* RectFill: pen fill through the RastPort's per-plane minterms.
+ * Channel map (C,B,A) = (1, source, dest) - the assignment under
+ * which SetXorFgPen's values mean what prism.c:310 says (checked
+ * against all four dest/source combinations):
+ *   0xCC REPOP   -> source            (normal fill; SetDrMd default)
+ *   0xAA NOOP    -> dest              (plane untouched)
+ *   0x6A XORMASK -> dest XOR source   (press highlight: flip twice
+ *                                      restores, which is why the
+ *                                      button icon survives a click)
+ * Note this differs from BltBitMap's map below (A=C=dest): both give
+ * the same answers for REPOP/OROP/XOROP, but only this one makes
+ * 0xAA identity and 0x6A a flip, which is what area fill needs.
+ * The old RectFill delegated to WritePixel, which writes FgPen bits
+ * unconditionally, so DOWN and UP both painted pen 1 and the icon
+ * stayed solid white. Source bit per pixel: the area pattern bit
+ * (AreaPtrn row y & (2^AreaPtSz - 1), column x & 15) when a pattern
+ * is set, else 1; combined with the pen bits the way the disabled
+ * HLineBlt in blitops.c did (pattern word where the FgPen bit is set,
+ * inverted pattern where the BgPen bit is set) - i.e. JAM2 paints
+ * FgPen/BgPen per pixel, JAM1 paints FgPen where the pattern bit is
+ * set and leaves the pixel alone where it is not. COMPLEMENT (set by
+ * TempXOR/PInvertBox) ignores pens, pattern and minterms and flips
+ * every plane, per prism.c:310. Clipped to the bitmap. */
 void RectFill(struct RastPort *rp, WORD x0, WORD y0, WORD x1, WORD y1) {
+    struct BitMap *bm = rp->BitMap;
     WORD x, y;
-    /* Clamp to the bitmap so swapped corners cannot run off-plane
-     * through WritePixel's per-pixel check (kept for clarity). */
-    for (y = y0; y <= y1; y++)
-        for (x = x0; x <= x1; x++)
-            WritePixel(rp, x, y);
+    int p;
+    if (bm == NULL) return;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= (WORD)(bm->BytesPerRow * 8)) x1 = (WORD)(bm->BytesPerRow * 8 - 1);
+    if (y1 >= (WORD)bm->Rows) y1 = (WORD)(bm->Rows - 1);
+    for (y = y0; y <= y1; y++) {
+        UWORD patword = 0xffffu;
+        int havepat = (rp->AreaPtrn != NULL);
+        if (havepat) {
+            UWORD rows = (UWORD)(1u << (rp->AreaPtSz & 15u));
+            patword = rp->AreaPtrn[y & (WORD)(rows - 1u)];
+        }
+        for (x = x0; x <= x1; x++) {
+            UBYTE bit = (UBYTE)(0x80u >> (x & 7));
+            int pbit = havepat ?
+                ((patword >> (15 - (x & 15))) & 1u) : 1;
+            for (p = 0; p < bm->Depth; p++) {
+                UBYTE *dst;
+                int src, db;
+                UWORD idx;
+                if (bm->Planes[p] == NULL) continue;
+                dst = &bm->Planes[p][(ULONG)y * bm->BytesPerRow + (x >> 3)];
+                db = (*dst & bit) != 0;
+                if (rp->DrawMode == COMPLEMENT) {
+                    if (db) *dst &= (UBYTE)~bit;
+                    else *dst |= bit;
+                    continue;
+                }
+                if (rp->DrawMode == JAM2 && havepat)
+                    src = pbit ? ((rp->FgPen >> p) & 1) :
+                                 ((rp->BgPen >> p) & 1);
+                else if (!pbit)
+                    src = db;   /* JAM1 pattern hole: leave alone */
+                else
+                    src = (rp->FgPen >> p) & 1;
+                /* (C,B,A) = (1, source, dest): see header comment. */
+                idx = (UWORD)(4u | (src ? 2u : 0u) | (db ? 1u : 0u));
+                if (rp->minterms == NULL) {
+                    if (src) *dst |= bit; else *dst &= (UBYTE)~bit;
+                } else if ((rp->minterms[p] >> idx) & 1u) *dst |= bit;
+                else *dst &= (UBYTE)~bit;
+            }
+        }
+    }
     }
 
 /* Move/Text/TextLength forward to font.c, which owns the HFONTs and
