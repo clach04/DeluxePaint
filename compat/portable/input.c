@@ -267,6 +267,17 @@ struct Message *GetMsg(struct MsgPort *port) {
      * display.c for the same reason. */
     PortablePump();
     PortableTimerTick();
+    /* Present what the previous PListen iteration drew, before
+     * dequeuing the next event. WndProc no longer invalidates on
+     * input (that painted the pre-event plane - one event stale);
+     * this is the present point it replaces. display.c gates on a
+     * plane checksum so idle dequeue polls stay cheap. The
+     * declaration is local: input.h must stay Win32-free, and
+     * PortablePresentAll is display.c's only new export. */
+    {
+        void PortablePresentAll(void);
+        PortablePresentAll();
+    }
     rec = FindRec(port);
     if (rec == NULL) return NULL;
     m = (struct Message *)port->mp_MsgList->lh_Head;

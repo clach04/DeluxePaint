@@ -30,6 +30,9 @@ struct PortableWindow {
     HWND hwnd;
     HMENU menu;
     int menuH;   /* always 0 since presentation fix: see OpenWindow */
+    struct Window *next;   /* gOpenWindows list */
+    ULONG planeHash;       /* FNV over plane 0 at last present */
+    BOOL  hashValid;
 };
 
 static HINSTANCE gInst;
@@ -38,6 +41,11 @@ static BOOL  gDone = FALSE;
 static WORD  gMenuPick = 0xffff;
 static int   gScreens = 0;
 static int   gWindows = 0;
+/* Open windows, for PortablePresentAll (input.c GetMsg presents after
+ * every pump so a frame drawn by src/ in the previous PListen
+ * iteration reaches the screen before the next event is handled).
+ * Singly linked through PortableWindow.next. */
+static struct Window *gOpenWindows = NULL;
 
 /* Trace to stderr, off unless the harness or a build flag asks for it.
  * A modal dialog would be indistinguishable from the hang it is meant
@@ -196,6 +204,40 @@ static void PresentWindow(struct Window *w) {
     ReleaseDC(pw->hwnd, dc);
 }
 
+/* Present every open window whose plane changed since its last
+ * present. Called from GetMsg (input.c) after the Win32 pump: by
+ * then the previous PListen iteration has finished drawing, so the
+ * frame is current instead of one event stale. The old hook -
+ * InvalidateRect in WndProc on each input event - dispatched
+ * WM_PAINT inside the same pump that delivered the event, before
+ * src/ had drawn its response, so every capture lagged one event
+ * (measured: DOWN capture = pre-click icons, UP capture = inverted
+ * icons; startup stayed black until first input). WM_PAINT still
+ * presents (expose/resize safety net); the checksum - FNV over
+ * plane 0, PresentWindow shows plane 0 only - keeps the ~166/s
+ * idle GetMsg calls from re-expanding an unchanged frame. */
+void PortablePresentAll(void) {
+    struct Window *w;
+    for (w = gOpenWindows; w != NULL; w = w->portable->next) {
+        struct RastPort *rp = (struct RastPort *)w->RPort;
+        struct BitMap *bm;
+        struct PortableWindow *pw = w->portable;
+        ULONG h = 2166136261u, n, i;
+        if (rp == NULL || pw == NULL || pw->hwnd == NULL) continue;
+        bm = rp->BitMap;
+        if (bm == NULL || bm->Planes[0] == NULL) continue;
+        n = (ULONG)bm->BytesPerRow * bm->Rows;
+        for (i = 0; i < n; i++) {
+            h ^= bm->Planes[0][i];
+            h *= 16777619u;
+        }
+        if (pw->hashValid && h == pw->planeHash) continue;
+        PresentWindow(w);
+        pw->planeHash = h;
+        pw->hashValid = TRUE;
+    }
+}
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     struct Window *w = (struct Window *)GetWindowLongPtr(hwnd, GWLP_USERDATA);
     switch (msg) {
@@ -246,15 +288,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PortableSetMouse(w, (WORD)x, (WORD)y);
             PortablePostEvent(w, MOUSEBUTTONS, but, 0, NULL,
                               (WORD)x, (WORD)y);
-            /* Present on the next pump. src/ draws into the plane on
-             * BDOWN/MOVED/BUP (pane.c DoMessage) but nothing ever
-             * invalidated the window, and PresentWindow runs only on
-             * WM_PAINT, so a drag drew into an invisible plane:
-             * measured on the host (pixprobe2: 0 bytes differ before
-             * InvalidateRect, 192 after). Invalidating here is the
-             * v1 present hook; a draw-driven one belongs with the
-             * refresh work. */
-            InvalidateRect(hwnd, NULL, FALSE);
+            /* No InvalidateRect here any more: it dispatched
+             * WM_PAINT inside the pump that delivered this event,
+             * before src/ drew its response - every frame was one
+             * event stale (see PortablePresentAll). GetMsg presents
+             * after the previous iteration's draws land. */
         }
         return 0;
     }
@@ -264,7 +302,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (w != NULL) {
             PortableSetMouse(w, (WORD)x, (WORD)y);
             PortablePostEvent(w, MOUSEMOVE, 0, 0, NULL, (WORD)x, (WORD)y);
-            InvalidateRect(hwnd, NULL, FALSE);
+            /* No InvalidateRect: see WM_LBUTTONDOWN above. */
         }
         return 0;
     }
@@ -633,6 +671,8 @@ struct Window *OpenWindow(struct NewWindow *nw) {
     assert(w != NULL && pw != NULL);
     w->portable = pw;
     gWindows++;
+    pw->next = gOpenWindows;
+    gOpenWindows = w;
 
     w->WScreen    = nw->Screen;
     w->LeftEdge   = nw->LeftEdge;
@@ -738,7 +778,10 @@ void CloseWindow(struct Window *w) {
     struct PortableWindow *pw;
     struct RastPort *rp;
     struct BitMap *bm;
+    struct Window **link;
     if (w == NULL) return;
+    for (link = &gOpenWindows; *link != NULL; link = &(*link)->portable->next)
+        if (*link == w) { *link = w->portable->next; break; }
     rp = (struct RastPort *)w->RPort;
     if (rp != NULL) {
         bm = rp->BitMap;

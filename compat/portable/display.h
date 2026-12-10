@@ -294,6 +294,7 @@ void  ClearPointer(struct Window *w);
  * windows.h. Win32 types are therefore kept out of this header: the
  * two entry points take and return void *, and display.c casts. */
 void  PortablePump(void);
+void  PortablePresentAll(void);
 BOOL  PortableDone(void);
 void  PortableQuit(void);
 WORD  PortableMenuPick(void);
