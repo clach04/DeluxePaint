@@ -30,6 +30,7 @@
 #include "portable/mem.h"
 #include "portable/display.h"
 #include "portable/input.h"
+#include "portable/exec.h"
 
 /* ---- the port table ---- */
 
@@ -255,6 +256,17 @@ struct Message *GetMsg(struct MsgPort *port) {
     struct PortRec *rec;
     struct Message *m;
     assert(port != NULL);
+    /* Pump Win32 messages on every dequeue. PListen's step (1)
+     * calls GetMsg each iteration; if a src path spins there
+     * (fakeMv stuck YES after any key, never cleared in the drop)
+     * it never reaches Wait()/PortablePumpWait and the window
+     * starves: WM_PAINT/WM_NULL/keys never dispatch, app hangs
+     * (measured: F9 -> hung, must be killed). Pumping here keeps
+     * the queue live on the owning thread regardless of spin.
+     * PortablePump is display.c's drain; input_win_test links
+     * display.c for the same reason. */
+    PortablePump();
+    PortableTimerTick();
     rec = FindRec(port);
     if (rec == NULL) return NULL;
     m = (struct Message *)port->mp_MsgList->lh_Head;

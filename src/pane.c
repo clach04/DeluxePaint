@@ -320,6 +320,15 @@ PListen() {
 	    if (actPane != NULL) {
 		/* (3) ----- Check for mouse motion */
 		if ((msx!=lastx)||(msy!=lasty)||fakeMv) {
+#ifdef PORTABLE_HOST
+		    /* fakeMv is set by every mainCproc key (chproc.c:250)
+		     * and cleared nowhere in the drop. On the Amiga the
+		     * loop still blocked in Wait(); here a stuck fakeMv
+		     * spins PListen forever and starves the Win32 pump
+		     * (F9 hang, measured). Consume it after one MOVED.
+		     * The Amiga build keeps the drop's behaviour. */
+		    fakeMv = NO;
+#endif
 		    CallMouseProc(MOVED,but); goto finish;
 		    }
 		/* (4) ----- Check for "always" flag */

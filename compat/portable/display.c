@@ -50,6 +50,80 @@ static int   gWindows = 0;
 
 /* ---- window class ---- */
 
+/* VK -> Amiga raw code, derived from src/keyjunk.c tables.
+ * Returns 0xffff for unmapped (F11/F12, media, etc.): caller posts
+ * nothing. Left/right modifiers distinguished via
+ * GetAsyncKeyState so Lshift/Rshift and LAlt/RAlt land on the
+ * right Amiga codes (0x60/0x61, 0x64/0x65); Amiga RightAlt and
+ * Left/Right Command have no PC equivalent (0x65/0x66/0x67 are
+ * never produced; AltGr arrives as VK_MENU with R pressed). */
+static UWORD PortableVkToRaw(UWORD vk) {
+    /* Letters/digits/symbols by Amiga raw index (unshChars order). */
+    static const unsigned char letterRaw[26] = {
+        0x20,0x35,0x33,0x22,0x14,0x25,0x24,0x26,0x17,0x27,0x28,0x29,0x37,
+        0x36,0x18,0x19,0x10,0x13,0x21,0x12,0x16,0x32,0x11,0x34,0x15,0x31
+    };
+    if (vk >= 'A' && vk <= 'Z') return letterRaw[vk - 'A'];
+    if (vk >= '0' && vk <= '9') {
+        static const unsigned char digitRaw[10] = {
+            0x0a,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09
+        };
+        return digitRaw[vk - '0'];
+    }
+    if (vk >= VK_F1 && vk <= VK_F10) return (UWORD)(0x50 + (vk - VK_F1));
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) {
+        static const unsigned char padRaw[10] = {
+            0x3c,0x1d,0x1e,0x1f,0x2d,0x2e,0x2f,0x3d,0x3e,0x3f
+        };
+        return padRaw[vk - VK_NUMPAD0];
+    }
+    switch (vk) {
+    case VK_ESCAPE:   return 0x45;
+    case VK_SPACE:    return 0x40;
+    case VK_RETURN:   return 0x44;
+    case VK_BACK:     return 0x41;
+    case VK_TAB:      return 0x42;
+    case VK_DELETE:   return 0x46;
+    case VK_OEM_1:    return 0x29; /* ; */
+    case VK_OEM_2:    return 0x3a; /* / */
+    case VK_OEM_3:    return 0x00; /* ` */
+    case VK_OEM_4:    return 0x1a; /* [ */
+    case VK_OEM_5:    return 0x0d; /* backslash */
+    case VK_OEM_6:    return 0x1b; /* ] */
+    case VK_OEM_7:    return 0x2a; /* ' */
+    case VK_OEM_MINUS: return 0x0b;
+    case VK_OEM_PLUS:  return 0x0c;
+    case VK_OEM_COMMA: return 0x38;
+    case VK_OEM_PERIOD: return 0x39;
+    case VK_MULTIPLY: return 0x5c; /* keypad * : no Amiga equiv, nearest */
+    case VK_ADD:      return 0x5e;
+    case VK_SUBTRACT: return 0x4a;
+    case VK_DIVIDE:   return 0x5d;
+    case VK_DECIMAL:  return 0x3c;
+    case VK_UP:       return 0x4c;
+    case VK_DOWN:     return 0x4d;
+    case VK_RIGHT:    return 0x4e;
+    case VK_LEFT:     return 0x4f;
+    case VK_SHIFT:
+        return (GetAsyncKeyState(VK_RSHIFT) & 0x8000) ? 0x61 : 0x60;
+    case VK_LSHIFT:   return 0x60;
+    case VK_RSHIFT:   return 0x61;
+    case VK_CONTROL:  return 0x63;
+    case VK_MENU:
+        return (GetAsyncKeyState(VK_RMENU) & 0x8000) ? 0x64 : 0x64;
+    case VK_LMENU:    return 0x64;
+    case VK_RMENU:    return 0x64;
+    case VK_CAPITAL:  return 0x62;
+    case VK_HELP:     return 0x5f;
+    case VK_HOME:     return 0xffff; /* no Amiga equivalent */
+    case VK_END:      return 0xffff;
+    case VK_PRIOR:    return 0xffff;
+    case VK_NEXT:     return 0xffff;
+    case VK_INSERT:   return 0xffff;
+    default:          return 0xffff;
+    }
+}
+
 static void PresentWindow(struct Window *w) {
     struct PortableWindow *pw;
     struct PortableScreen *ps;
@@ -196,6 +270,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
+    case WM_KEYUP:
+    case WM_SYSKEYUP: {
         /* Alt+F4 must be handled here, not left to DefWindowProc.
          * DefWindowProc turns Alt+F4 into WM_CLOSE, but returning 0
          * from WM_SYSKEYDOWN swallows it first, so the default never
@@ -203,8 +279,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
          * return 0 and no F4 case, Alt+F4 did nothing.
          *
          * VK_F4 with the Alt bit set is the user's quit gesture, so it
-         * posts the same thing the close box does. */
-        if (wp == VK_F4) {
+         * posts the same thing the close box does. Down only: the
+         * keyup must not re-post quit. */
+        if (wp == VK_F4 && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)) {
             if (w != NULL) {
                 PortablePostEvent(w, CLOSEWINDOW, 0, 0, NULL,
                                   w->MouseX, w->MouseY);
@@ -213,24 +290,33 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
-        /* src/ reads Class, Code and Qualifier; the Win32 virtual key
-         * is the code, and IAddress carries the raw message so a
-         * caller that needs the scan code can recover it.
-         *
-         * Code is NOT translated to an Amiga raw key code, though
-         * CharFromKeyCode (src/keyjunk.c:75) indexes unshChars[] in
-         * raw-key order. MapVirtualKey(VK, MAPVK_VK_TO_VSC) gives the
-         * PC set-1 scan code, and the two tables are different: on a
-         * PC, A is 0x1e and src/ reads that as '2', D is 0x20 and src/
-         * reads it as 'a'. Measured. So a translation would be a
-         * second keyboard table to keep in step, and a wrong one is
-         * worse than the VK: the VK at least identifies the key. Left
-         * as the VK until the keymap is a decision rather than a guess;
-         * see docs/audit/STEP8-REVIEW.md. */
-        if (w != NULL)
-            PortablePostEvent(w, RAWKEY, (UWORD)wp, 0,
-                              (void *)(ULONG_PTR)lp, w->MouseX, w->MouseY);
+        /* Translate VK to Amiga raw code for CharFromKeyCode
+         * (src/keyjunk.c:75), which indexes unshChars[]/shftChars[]
+         * by raw order and sets Lshift/Rshift/Ctrl/Caps from codes
+         * 0x60..0x67. Posting the raw VK made every key wrong:
+         * VK_F9=0x78 died at `(code&0x70)==0x70 -> NoChar` before
+         * the F-key range check, VK_A=0x41 read unshChars[65]=0x08.
+         * MapVirtualKey-to-scancode was measured wrong earlier
+         * (PC set-1 != Amiga raw: A scancode 0x1e reads as '2').
+         * The table in PortableVkToRaw is derived from keyjunk's
+         * own tables: raw = index of the unshifted char,
+         * F1..F10 = 0x50..0x59, arrows 0x4C..0x4F, ESC 0x45,
+         * space 0x40, enter 0x44, backspace 0x41, tab 0x42,
+         * delete 0x46. Numpad digits map to keypad raws (src uses
+         * 1..7 for IncRGB). Keyup sets bit 0x80 (downStroke clear
+         * in keyjunk); the old code posted no keyups at all, so
+         * modifiers never released. Unmapped keys post nothing. */
+        {
+            UWORD raw = PortableVkToRaw((UWORD)wp);
+            if (raw != 0xffff && w != NULL) {
+                if (msg == WM_KEYUP || msg == WM_SYSKEYUP)
+                    raw = (UWORD)(raw | 0x80);
+                PortablePostEvent(w, RAWKEY, raw, 0,
+                                  (void *)(ULONG_PTR)lp, w->MouseX, w->MouseY);
+            }
+        }
         return 0;
+    }
     case WM_SYSCOMMAND:
         /* The system menu (Alt+Space, or the title bar's menu) sends
          * SC_CLOSE for Close. The borderless window has no title bar to
