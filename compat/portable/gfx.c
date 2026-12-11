@@ -80,8 +80,22 @@ void InitRastPort(struct RastPort *rp) {
 /* ---- state ---- */
 
 void SetRast(struct RastPort *rp, WORD color) {
-    /* v1: no pattern fill, so SetRast only records the pen. */
+    /* Amiga SetRast fills the whole bitmap with the color (bit p
+     * of color into plane p) and sets FgPen. The stub that only
+     * recorded the pen left hidbm (backing store) black/garbage
+     * while the screen was filled by accident elsewhere, so the
+     * first mainRefresh (hidbm -> screen REPOP) wiped the picture
+     * - measured: 21 consecutive full-screen hidbm copies after
+     * tool use, canvas black, icons ghosted. Fill every plane. */
+    struct BitMap *bm = rp->BitMap;
+    int p;
     rp->FgPen = color;
+    if (bm == NULL) return;
+    for (p = 0; p < bm->Depth; p++) {
+        if (bm->Planes[p] == NULL) continue;
+        memset(bm->Planes[p], ((color >> p) & 1) ? 0xff : 0x00,
+               (size_t)bm->BytesPerRow * bm->Rows);
+    }
     }
 
 void SetAPen(struct RastPort *rp, WORD pen) { rp->FgPen = pen; }
