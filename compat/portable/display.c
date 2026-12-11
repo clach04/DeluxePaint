@@ -132,6 +132,18 @@ static UWORD PortableVkToRaw(UWORD vk) {
     }
 }
 
+/* FNV-1a over plane 0 (PresentWindow shows plane 0 only). Kept in
+ * one place so PresentWindow and PortablePresentAll agree on what
+ * "unchanged" means. */
+static ULONG PlaneHash(struct BitMap *bm) {
+    ULONG h = 2166136261u, n = (ULONG)bm->BytesPerRow * bm->Rows, i;
+    for (i = 0; i < n; i++) {
+        h ^= bm->Planes[0][i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
 static void PresentWindow(struct Window *w) {
     struct PortableWindow *pw;
     struct PortableScreen *ps;
@@ -202,6 +214,11 @@ static void PresentWindow(struct Window *w) {
     SelectObject(mem, old);
     DeleteDC(mem);
     ReleaseDC(pw->hwnd, dc);
+    /* Stamp what was just shown, whichever path got here (GetMsg
+     * present-all or WM_PAINT expose), so the other path does not
+     * redundantly re-present the identical frame. */
+    pw->planeHash = PlaneHash(bm);
+    pw->hashValid = TRUE;
 }
 
 /* Present every open window whose plane changed since its last
@@ -222,19 +239,11 @@ void PortablePresentAll(void) {
         struct RastPort *rp = (struct RastPort *)w->RPort;
         struct BitMap *bm;
         struct PortableWindow *pw = w->portable;
-        ULONG h = 2166136261u, n, i;
         if (rp == NULL || pw == NULL || pw->hwnd == NULL) continue;
         bm = rp->BitMap;
         if (bm == NULL || bm->Planes[0] == NULL) continue;
-        n = (ULONG)bm->BytesPerRow * bm->Rows;
-        for (i = 0; i < n; i++) {
-            h ^= bm->Planes[0][i];
-            h *= 16777619u;
-        }
-        if (pw->hashValid && h == pw->planeHash) continue;
-        PresentWindow(w);
-        pw->planeHash = h;
-        pw->hashValid = TRUE;
+        if (pw->hashValid && PlaneHash(bm) == pw->planeHash) continue;
+        PresentWindow(w);   /* stamps the hash */
     }
 }
 
