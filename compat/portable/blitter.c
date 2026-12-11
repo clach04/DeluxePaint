@@ -223,10 +223,15 @@ static void BlitShiftFault(const char *what, UWORD con1) {
 }
 
 /* ---- one blit ----
- * bltsize is (height << 6) | (words - 1): the low 6 bits are the height
- * minus one, the rest the width in words minus one. Both come off the
- * register, not off src/'s locals, because the register is the only
- * thing all three callers agree on.
+ * bltsize is (height << 6) | words, as src/ writes it: prism.h:84
+ * BlitSize(bpr,h) = ((h<<6)|(bpr>>1)), maskblit.c (h<<6)|(bytes>>1),
+ * blitops.c (1<<6)|(bytes>>1). No minus-one: size==0 is the pending
+ * sentinel (PortableBlitter clears it after draining), so a legit
+ * 1-word-wide blit encodes low field 1, never 0. The old decode
+ * (words-1 in the high field, rows-1 low) transposed the pair:
+ * a 7-line, 1-word dab (0x1c1) ran as 2 rows x 7 words -- flat
+ * horizontal smear, spray would not move vertically, and a tall
+ * blit read/wrote past its row into neighbouring planes.
  *
  * A word is two bytes, most significant first, which is the Amiga's
  * big-endian word order and the order src/'s masks[] table assumes
@@ -234,8 +239,8 @@ static void BlitShiftFault(const char *what, UWORD con1) {
 static void BlitRun(void) {
     UWORD con0 = gRegs.bltcon0;
     UWORD size = gRegs.bltsize;
-    UWORD words = (UWORD)((size >> 6) & 0x03ffu);   /* words - 1 */
-    UWORD rows  = (UWORD)((size & 0x003fu) + 1u);
+    UWORD rows  = (UWORD)((size >> 6) & 0x03ffu);   /* lines */
+    UWORD words = (UWORD)(size & 0x003fu);          /* words per line */
     UWORD fw = gRegs.fwmask;
     UWORD lw = gRegs.lwmask;
     LONG mda = gRegs.bltmda;
@@ -276,8 +281,8 @@ static void BlitRun(void) {
         UWORD b = gRegs.bdata;
         for (r = 0; r < (WORD)rows; r++) {
             UBYTE *row = gRegs.bltptd + (LONG)r * mdd;
-            for (i = 0; i <= (WORD)words; i++) {
-                UWORD m = (i == 0) ? fw : ((i == (WORD)words) ? lw : 0xffffu);
+            for (i = 0; i < (WORD)words; i++) {
+                UWORD m = (i == 0) ? fw : ((i == (WORD)words - 1) ? lw : 0xffffu);
                 UWORD v = (b & 1u) ? m : 0u;
                 row[i * 2]     = (UBYTE)(v >> 8);
                 row[i * 2 + 1] = (UBYTE)(v & 0xffu);
@@ -304,8 +309,8 @@ static void BlitRun(void) {
         UBYTE *arow = useA ? (gRegs.bltpta + (LONG)r * mda) : NULL;
         UBYTE *brow = useB ? (gRegs.bltptb + (LONG)r * mdb) : NULL;
         UBYTE *crow = useC ? (gRegs.bltptc + (LONG)r * mdc) : drow;
-        for (i = 0; i <= (WORD)words; i++) {
-            UWORD m = (i == 0) ? fw : ((i == (WORD)words) ? lw : 0xffffu);
+        for (i = 0; i < (WORD)words; i++) {
+            UWORD m = (i == 0) ? fw : ((i == (WORD)words - 1) ? lw : 0xffffu);
             UWORD ai = 0, bi = 0, ci, di, v = 0;
             int k;
             if (m == 0) continue;
@@ -325,15 +330,14 @@ static void BlitRun(void) {
                      *
                      * src/ sizes the blit WITHOUT the extra word
                      * (maskblit.c:139 bytWidth = MAX(sBytes,dBytes),
-                     * :155 bltsize is bytWidth>>1), so word `words` --
-                     * the first word past the destination -- takes its
-                     * low BSH bits from the word after it. That word is
-                     * read and never written: the destination is only
-                     * ever `words` words wide, so nothing is painted
-                     * past the row src/ asked for. The low BSH bits at
-                     * the last word are therefore whatever the source
-                     * plane holds there, which is what the hardware
-                     * would have shifted in. */
+                     * :155 bltsize is bytWidth>>1), so the last word
+                     * takes its low BSH bits from the word after it.
+                     * That word is read and never written: the
+                     * destination is only ever `words` words wide, so
+                     * nothing is painted past the row src/ asked for.
+                     * The low BSH bits at the last word are therefore
+                     * whatever the source plane holds there, which is
+                     * what the hardware would have shifted in. */
                     UWORD lo = (UWORD)((brow[i * 2 + 2] << 8) |
                                        brow[i * 2 + 3]);
                     bi = (UWORD)((bi << bsh) | (lo >> (16 - bsh)));

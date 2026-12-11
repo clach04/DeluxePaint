@@ -15,10 +15,9 @@
  *      first case, so nothing is pending;
  *   2. write every field, then bltsize, then PortableBlitQueue() --
  *      src/'s order. Never write bltsize first;
- *   3. bltsize is (rows-1) | ((words-1) << 6) and a 1-word row encodes
- *      width 0, which is ALSO "no blit pending", so the smallest row
- *      that blits at all is 2 words. Every case here is 4 words by 2
- *      rows;
+ *   3. bltsize is (rows << 6) | words, as src/ writes it (prism.h:84):
+ *      a 1-word row encodes width 1, distinct from the 0 pending
+ *      sentinel. Every case here is 4 words by 2 rows;
  *   4. the model is written from the minterm byte a bit at a time, never
  *      from the implementation;
  *   5. the harness is proved with a COPYA of 0xffff before any minterm
@@ -142,7 +141,7 @@ static void Run(UBYTE *src, UBYTE *dst, UBYTE *cp, UWORD con0, UWORD con1,
     regs->bltmdd  = (SHORT)(WORDS * 2);
     regs->bdata   = 0;
     regs->adata   = 0;
-    regs->bltsize = (USHORT)((ROWS - 1) | (((WORDS - 1)) << 6));
+    regs->bltsize = (USHORT)((ROWS << 6) | WORDS);
     PortableBlitQueue();
 }
 
