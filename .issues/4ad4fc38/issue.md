@@ -1,0 +1,5 @@
+User report (original + Dec 11): often after first execution+exit of dpaint.exe, drawing limited to single plane/axis (sometimes vertical-only, sometimes horizontal-only), horizontal line corruption on splash/canvas. Suspected 2nd-run effect.
+
+Dec 11 test: 3 consecutive launches of clean build/dpaint.exe (HEAD 3beccfb) via agent nohup + taskkill between runs. Run1 fine, Run2/3 X/Y fine - axis fault NOT reproduced. Startup THUMB stable 3/3 headless. Debug/gdb build also never reproduced in session (2 runs), but sample small and launch method differed (gdb-run vs nohup). Synthetic probes (THUMB/BURST/EARLY/FLOOD) historically clean too - real-mouse timing suspected.
+
+Next: launch-method-controlled A/B (same exe, double-click vs nohup vs gdb), capture on failure with check_live/poke_live without killing process; note whether line is at last drag x/y, busy cursor correlation (run3 clean had busy cursor whole session yet drew fine).

@@ -1,0 +1,5 @@
+Repro (manual, deterministic 2/2 runs, Dec 11): F9 once -> spray briefly with airbrush (vertical OK post-bltsize-fix) -> switch to largest round brush (top-right pen) -> paint -> tools panel corrupts. Pressing F9 restores panel; toggling F9 again leaves minor panel corruption near top but readable. No crash.
+
+Evidence: guard+gdb runs show MaskBlit post-clip geometry clean (0 violations in 1046-3754 calls), correct rows=7 words=1 decode, no STOP. Suspect non-MaskBlit path: CopyBoxBM/ChangeBMOB ghost save/restore (src/bmob.c DispBMOB vs ChangeBMOB), ClipBlit/F9 RepaintEverything, or stale curpen pict after 1x1->7x7 brush switch (bmob.c PaintOb/pluse/pldef). Fix counts toward compat-only unless src bug proven.
+
+Next: gdb breakpoint on CopyBoxBM + ChangeBMOB during large-brush dab; compare save.box/pict.box before/after pen switch; check temp canvas CopyBoxBM clipBox args.
