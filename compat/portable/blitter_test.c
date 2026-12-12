@@ -93,14 +93,12 @@ static void ck(int ok, const char *what) {
     if (!ok) fails++;
 }
 
-/* The minterm, from the byte: bit 7 is 111, bit 0 is 000. A channel
- * that is not enabled reads as 0, which is what the hardware does. */
+/* The minterm, from the byte: bit 7 is 111, bit 0 is 000. Enable bits
+ * gate fetching only; the caller passes the resolved logic inputs
+ * (disabled A/B = data registers, disabled C = destination word). */
 static int mt(UWORD con0, int c, int b, int a) {
     int idx;
-    if (!(con0 & USEC)) c = 0;
-    if (!(con0 & USEB)) b = 0;
-    if (!(con0 & USEA)) a = 0;
-    idx = (c ? 4 : 0) | (b ? 2 : 0) | (a ? 1 : 0);
+    idx = (a ? 4 : 0) | (b ? 2 : 0) | (c ? 1 : 0);
     return (int)((con0 >> idx) & 1u);
 }
 
@@ -131,14 +129,13 @@ static void Run(UBYTE *src, UBYTE *dst, UBYTE *cp, UWORD con0, UWORD con1,
     regs->bltptd  = dst;
     regs->bltptc  = cp;         /* C is its own plane, as src/ has it */
     regs->bltpta  = src;
-    regs->bltmda  = (SHORT)(WORDS * 2);  /* A and B step like C and D */
-    regs->bltmdb  = (SHORT)(WORDS * 2);
-    /* The row delta in BYTES, which is what src/ writes
-     * (`BytesPerRow - bytes`, blitops.c:89). The plane is one row taller
-     * than the blit, so 8 bytes steps to the next row without aliasing
-     * row 0. */
-    regs->bltmdc  = (SHORT)(WORDS * 2);
-    regs->bltmdd  = (SHORT)(WORDS * 2);
+    regs->bltmda  = 0;  /* full-width blit: modulo 0, step = words*2 */
+    regs->bltmdb  = 0;
+    /* Modulo BYTES added after each row of words (src/ writes
+     * `BytesPerRow - bytes`, blitops.c:89). Full-width here, so 0 and
+     * the step is words*2 = the plane row stride. */
+    regs->bltmdc  = 0;
+    regs->bltmdd  = 0;
     regs->bdata   = 0;
     regs->adata   = 0;
     regs->bltsize = (USHORT)((ROWS << 6) | WORDS);
@@ -317,6 +314,128 @@ int main(void) {
         ck(fails == 0, "all 16 BSH values match the model");
     }
 
+    /* Disabled-channel cases, shaped like src/ callers. Enable bits gate
+     * fetching only: A off reads adata, B off reads bdata, C off reads the
+     * destination word. (hash:49a7af25: disabled-as-0 zeroed every pen
+     * mask fill.) Planes are byte arrays; words are big-endian. */
+    {
+        int r, i, pi;
+        static const UWORD penbits[2] = { 0xffffu, 0x0000u };
+        /* HLineBlt solid: USEC|USED|0xca, adata=0xffff, bdata=pen-bit.
+         * Cookie cut with A=1 everywhere reduces to B: solid pen. */
+        for (pi = 0; pi < 2; pi++) {
+            for (r = 0; r < ROWS; r++)
+                for (i = 0; i < WORDS; i++) {
+                    UWORD w = (UWORD)(0x3300u + r * 0x100u + (UWORD)i);
+                    dst[(r * WORDS + i) * 2] = (UBYTE)(w >> 8);
+                    dst[(r * WORDS + i) * 2 + 1] = (UBYTE)(w & 0xffu);
+                }
+            Prime();
+            regs->bltcon0 = (UWORD)(USEC | USED | 0xca);
+            regs->bltcon1 = 0;
+            regs->fwmask = 0xffffu; regs->lwmask = 0xffffu;
+            regs->bltpta = src; regs->bltptb = src;
+            regs->bltptc = dst; regs->bltptd = dst;
+            regs->bltmda = 0; regs->bltmdb = 0;
+            regs->bltmdc = 0; regs->bltmdd = 0;
+            regs->adata = 0xffffu; regs->bdata = penbits[pi];
+            regs->bltsize = (USHORT)((ROWS << 6) | WORDS);
+            PortableBlitQueue();
+            for (r = 0; r < ROWS; r++)
+                for (i = 0; i < WORDS; i++) {
+                    UWORD got = (UWORD)((dst[(r * WORDS + i) * 2] << 8) |
+                                        dst[(r * WORDS + i) * 2 + 1]);
+                    if (got != penbits[pi]) fails++;
+                }
+        }
+        ck(fails == 0, "HLineBlt solid: disabled A/B read adata/bdata");
+        /* MaskBlit DEF (pen): USEA|USEC|USED|0xca, A=mask plane, B off
+         * (bdata=pen-bit), C=dst. Per bit: mask? pen : old dst. */
+        {
+            static const UWORD masks[4] = { 0xff00u, 0x0ff0u, 0xccccu, 0x0000u };
+            UWORD before2[WORDS * ROWS];
+            for (r = 0; r < ROWS; r++)
+                for (i = 0; i < WORDS; i++) {
+                    UWORD mw = masks[i];
+                    UWORD bw = (UWORD)(0x1111u * (UWORD)(r + 1) + (UWORD)i);
+                    before2[r * WORDS + i] = bw;
+                    src[(r * WORDS + i) * 2] = (UBYTE)(mw >> 8);
+                    src[(r * WORDS + i) * 2 + 1] = (UBYTE)(mw & 0xffu);
+                    dst[(r * WORDS + i) * 2] = (UBYTE)(bw >> 8);
+                    dst[(r * WORDS + i) * 2 + 1] = (UBYTE)(bw & 0xffu);
+                }
+            Prime();
+            regs->bltcon0 = (UWORD)(USEA | USEC | USED | 0xca);
+            regs->bltcon1 = 0;
+            regs->fwmask = 0xffffu; regs->lwmask = 0xffffu;
+            regs->bltpta = src; regs->bltptb = src;
+            regs->bltptc = dst; regs->bltptd = dst;
+            regs->bltmda = 0; regs->bltmdb = 0;
+            regs->bltmdc = 0; regs->bltmdd = 0;
+            regs->adata = 0; regs->bdata = 0xffffu;
+            regs->bltsize = (USHORT)((ROWS << 6) | WORDS);
+            PortableBlitQueue();
+            for (r = 0; r < ROWS; r++)
+                for (i = 0; i < WORDS; i++) {
+                    UWORD w = (UWORD)((masks[i] & 0xffffu) |
+                                      (before2[r * WORDS + i] & (UWORD)~masks[i]));
+                    UWORD got = (UWORD)((dst[(r * WORDS + i) * 2] << 8) |
+                                        dst[(r * WORDS + i) * 2 + 1]);
+                    if (got != w) fails++;
+                }
+        }
+        ck(fails == 0, "MaskBlit DEF cookie: mask?pen:dst with B off");
+        /* All channels off, USED only: constant path writes bdata bit. */
+        for (i = 0; i < PLANEBYTES; i++) dst[i] = 0x22u;
+        Prime();
+        regs->bltcon0 = (UWORD)(USED | 0xca);
+        regs->bltcon1 = 0;
+        regs->fwmask = 0xffffu; regs->lwmask = 0xffffu;
+        regs->bltpta = src; regs->bltptb = src;
+        regs->bltptc = dst; regs->bltptd = dst;
+        regs->bltmda = 0; regs->bltmdb = 0;
+        regs->bltmdc = 0; regs->bltmdd = 0;
+        regs->adata = 0; regs->bdata = 0xffffu;
+        regs->bltsize = (USHORT)((ROWS << 6) | WORDS);
+        PortableBlitQueue();
+        for (r = 0; r < ROWS; r++)
+            for (i = 0; i < WORDS; i++) {
+                UWORD got = (UWORD)((dst[(r * WORDS + i) * 2] << 8) |
+                                    dst[(r * WORDS + i) * 2 + 1]);
+                if (got != 0xffffu) fails++;
+            }
+        ck(fails == 0, "constant path: no channels writes bdata bit");
+    }
+
+        /* Partial-width modulo (MaskBlit dab shape): 2 words wide in an
+         * 8-byte-stride plane, modulo = 8 - 4 = 4. Row step must be
+         * words*2 + modulo = 8. Modulo-alone stepping (4) shears rows
+         * to offset 4,12,... - the diagonal stripes (hash:49a7af25). */
+        {
+            UBYTE s2[PLANEBYTES], d2[PLANEBYTES];
+            int j;
+            static const UBYTE want2[16] = {
+                0xa5, 0x5a, 0x12, 0x34, 0x11, 0x11, 0x11, 0x11,
+                0x3c, 0xc3, 0x56, 0x78, 0x11, 0x11, 0x11, 0x11
+            };
+            memset(s2, 0, sizeof s2); memset(d2, 0x11, sizeof d2);
+            s2[0] = 0xa5; s2[1] = 0x5a; s2[2] = 0x12; s2[3] = 0x34;
+            s2[8] = 0x3c; s2[9] = 0xc3; s2[10] = 0x56; s2[11] = 0x78;
+            Prime();
+            regs->bltcon0 = (UWORD)(USEA | USED | 0xf0);
+            regs->bltcon1 = 0;
+            regs->fwmask = 0xffffu; regs->lwmask = 0xffffu;
+            regs->bltpta = s2; regs->bltptb = s2;
+            regs->bltptc = d2; regs->bltptd = d2;
+            regs->bltmda = 4; regs->bltmdb = 0;
+            regs->bltmdc = 4; regs->bltmdd = 4;
+            regs->adata = 0; regs->bdata = 0;
+            regs->bltsize = (USHORT)((ROWS << 6) | 2);
+            PortableBlitQueue();
+            for (j = 0; j < 16; j++)
+                if (d2[j] != want2[j]) fails++;
+        }
+        ck(fails == 0, "partial-width modulo: row step is words*2+modulo");
     printf("%s\n", fails ? "FAILURES" : "ALL OK");
     return fails ? 1 : 0;
 }

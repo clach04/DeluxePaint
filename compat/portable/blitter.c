@@ -79,6 +79,9 @@
  *     blitops.c's COPYA all fall out with no extra code, and so do
  *     ADD_ABC, CARRY_ABC and POST_CARRY_ABC (blend.c:51-55), which is
  *     what BlendBM and the smear tool need.
+ *   - disabled channels: USE gates fetching only. A disabled A/B
+ *     channel feeds adata/bdata to the minterm (HLineBlt adata=0xffff,
+ *     MaskBlit DEF bdata=pen); disabled C reads the destination word.
  *   - the row masks: fwmask on the first word of a row, lwmask on the
  *     last, 0xffff between, which is src/'s own masks[] table.
  *   - bltcon1 BSH: the barrel shift MaskBlit needs for a brush dab at an
@@ -98,9 +101,11 @@
  *     sx == dx, hence shift == 0 and BSH == 0 (maskblit.c:107, :137), so
  *     an unaligned blit always has at least one word of source before
  *     it.
- *   - the row deltas bltmda/b/c/d are BYTE counts, as src/ writes them
- *     (BytesPerRow - bytes, blitops.c:89, maskblit.c:141-144). Step 8
- *     used them as word strides, which is only invisible at one row.
+ *   - the row deltas bltmda/b/c/d are BYTE modulo counts added AFTER
+ *     each row`s words, as src/ writes them (BytesPerRow - bytes,
+ *     blitops.c:89, maskblit.c:141-144; 0 for full-width blits). Row
+ *     step is words*2 + modulo BYTES. Using modulo alone flattened
+ *     full-width blits (modulo 0) and sheared partial dabs (hash:49a7af25).
  *
  * Not implemented, reported once on stderr, nothing drawn: the fill
  * pattern (curFilPat, blitops.c:81). src/ is unchanged and still
@@ -189,17 +194,22 @@ void *PortableBlitter(void) {
 }
 
 /* ---- the minterm ----
- * The Amiga minterm is 8 bits, one per combination of C,B,A. Bit 7 is
- * 111, bit 0 is 000. Computed from the byte rather than special-cased,
+ * The Amiga minterm is 8 bits, one per combination of A,B,C with A
+ * the high bit: bit 7 is 111 (ABC), bit 0 is 000. COOKIEOP 0xca is
+ * AB+(!A)C under this order (prism.h:76); swapping A and C weights
+ * gives BC+A(!C), which inverts/clears pen dabs. Bit 7 is 111,
+ * bit 0 is 000. Computed from the byte rather than special-cased,
  * so all 256 are available and none is a second description of the
- * truth. A channel that is not enabled reads as 0, which is what the
- * hardware does. */
+ * truth. Channel enable bits gate FETCHING, not the logic inputs: a
+ * disabled A or B channel still feeds its data register (adata/bdata)
+ * to the minterm, which is what src/ relies on when it writes
+ * adata=0xffff with USEA off (HLineBlt) and bdata=pen with USEB off
+ * (MaskBlit DEF branch). The caller resolves disabled channels to
+ * their register values before calling. Measured: disabled-as-0 left
+ * every HLineBlt pen-mask fill writing 0 (hash:49a7af25). */
 static UBYTE Minterm(UWORD con0, UBYTE c, UBYTE b, UBYTE a) {
     UWORD idx;
-    if (!(con0 & USEC)) c = 0;
-    if (!(con0 & USEB)) b = 0;
-    if (!(con0 & USEA)) a = 0;
-    idx = (UWORD)((c ? 4u : 0u) | (b ? 2u : 0u) | (a ? 1u : 0u));
+    idx = (UWORD)((a ? 4u : 0u) | (b ? 2u : 0u) | (c ? 1u : 0u));
     return (UBYTE)((con0 >> idx) & 1u);
 }
 
@@ -272,15 +282,14 @@ static void BlitRun(void) {
      * caller's per-plane loop is what makes it a colour. This is
      * RectFill and HLineBlt's solid path.
      *
-     * The row step is mdd BYTES, not words: src/ writes
-     * `BytesPerRow - bytes` (blitops.c:90, :147), so the delta is a byte
-     * count and the old `r * mdd` as a word index walked the plane at
-     * twice the correct stride. Invisible at one row, which is all step
+     * The row step is words*2 + mdd BYTES: src/ writes
+     * `BytesPerRow - bytes` (blitops.c:90, :147) as the modulo added
+     * after each row of words. Invisible at one row, which is all step
      * 8 ever blitted. */
     if (!useA && !useB && !useC) {
         UWORD b = gRegs.bdata;
         for (r = 0; r < (WORD)rows; r++) {
-            UBYTE *row = gRegs.bltptd + (LONG)r * mdd;
+            UBYTE *row = gRegs.bltptd + (LONG)r * ((LONG)words * 2 + mdd);
             for (i = 0; i < (WORD)words; i++) {
                 UWORD m = (i == 0) ? fw : ((i == (WORD)words - 1) ? lw : 0xffffu);
                 UWORD v = (b & 1u) ? m : 0u;
@@ -295,20 +304,20 @@ static void BlitRun(void) {
      * not special: the minterm byte already has a bit for 111, which is
      * what ADD_ABC (0x96), CARRY_ABC (0x8e) and POST_CARRY_ABC (0xb2)
      * all need, so the only thing that was missing was a fourth channel
-     * read. A channel that is not enabled reads as 0, and with USEC off
-     * C is the destination, which is what the hardware does and what
-     * minterm 0xCA needs.
+     * read. Disabled A/B channels feed their data registers (see
+     * Minterm above); disabled C reads the destination word, which is
+     * what the hardware does and what minterm 0xCA needs.
      *
      * The destination is read before it is written, so a blit whose
      * source and destination are the same plane (shade.c:106,
      * blitops.c:218) uses the old value, as the hardware does.
      *
-     * Row steps are byte deltas: see the constant path above. */
+     * Row steps are words*2 + modulo bytes: see the constant path. */
     for (r = 0; r < (WORD)rows; r++) {
-        UBYTE *drow = gRegs.bltptd + (LONG)r * mdd;
-        UBYTE *arow = useA ? (gRegs.bltpta + (LONG)r * mda) : NULL;
-        UBYTE *brow = useB ? (gRegs.bltptb + (LONG)r * mdb) : NULL;
-        UBYTE *crow = useC ? (gRegs.bltptc + (LONG)r * mdc) : drow;
+        UBYTE *drow = gRegs.bltptd + (LONG)r * ((LONG)words * 2 + mdd);
+        UBYTE *arow = useA ? (gRegs.bltpta + (LONG)r * ((LONG)words * 2 + mda)) : NULL;
+        UBYTE *brow = useB ? (gRegs.bltptb + (LONG)r * ((LONG)words * 2 + mdb)) : NULL;
+        UBYTE *crow = useC ? (gRegs.bltptc + (LONG)r * ((LONG)words * 2 + mdc)) : drow;
         for (i = 0; i < (WORD)words; i++) {
             UWORD m = (i == 0) ? fw : ((i == (WORD)words - 1) ? lw : 0xffffu);
             UWORD ai = 0, bi = 0, ci, di, v = 0;
@@ -317,7 +326,9 @@ static void BlitRun(void) {
             di = (UWORD)((crow[i * 2] << 8) | crow[i * 2 + 1]);
             if (arow) {
                 ai = (UWORD)((arow[i * 2] << 8) | arow[i * 2 + 1]);
-            } else if (useA) {
+            } else {
+                /* USEA off: A input is the adata register. HLineBlt sets
+                 * adata=0xffff with USEA off and cookie-cuts on it. */
                 ai = gRegs.adata;
             }
             if (brow) {
@@ -342,7 +353,10 @@ static void BlitRun(void) {
                                        brow[i * 2 + 3]);
                     bi = (UWORD)((bi << bsh) | (lo >> (16 - bsh)));
                 }
-            } else if (useB) {
+            } else {
+                /* USEB off: B input is the bdata register (pen bit in
+                 * MaskBlit DEF branch, pattern word in HLineBlt). The
+                 * barrel shifter does not apply: src/ leaves BSH=0 here. */
                 bi = gRegs.bdata;
             }
             ci = di;
