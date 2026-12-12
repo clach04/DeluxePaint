@@ -45,6 +45,17 @@ sed 's|^extern PackRow(|extern LONG PackRow(|' compat/iff/packer.h > build/s5/if
 grep -q '^extern LONG PackRow(' build/s5/iff/packer.h || {
   echo "build-host: PackRow fix did not apply to generated packer.h" >&2; exit 1; }
 
+# iff.h: MakeID packs big-endian for the Amiga, but chunk headers are
+# read wholesale into LONGs; on this little-endian host the ID
+# compares reversed and every file reads NOT_IFF (measured: ReadIFF
+# returns -4 on KingTut.ilbm). Generate a little-endian MakeID copy
+# in build/s5/iff (searched first via -Ibuild/s5); src/ untouched.
+# ckSize and BMHD words still need swaps at the read/write sites:
+# see the iffr/iffw/dpiff cases in the src loop below.
+sed 's|#define MakeID(a,b,c,d)  ( (LONG)(a)<<24L \| (LONG)(b)<<16L \| (c)<<8 \| (d) )|#define MakeID(a,b,c,d)  ( (LONG)(d)<<24L \| (LONG)(c)<<16L \| (b)<<8 \| (a) )|' compat/iff/iff.h > build/s5/iff/iff.h
+grep -q "LONG)(d)<<24L" build/s5/iff/iff.h || {
+  echo "build-host: LE MakeID patch did not apply" >&2; exit 1; }
+
 rm -rf "$OBJ"
 mkdir -p "$OBJ/src" "$OBJ/portable"
 
@@ -81,6 +92,35 @@ for f in src/*.c; do
         ;;
     esac
   fi
+  # iff chunk headers and BMHD are big-endian on disk; the reader and
+  # writer move them wholesale into host structs. Swap ckSize (LONG)
+  # after the header Read and before the header GWrite, and BMHD
+  # words after GetBMHD / before PutCk. IDs match via the LE MakeID
+  # generated iff.h above. Generated copies only; src/ untouched.
+  case "$b" in
+    iffr)
+      perl -pe 's/^(\s*)context->position \+= sizeof\(ChunkHeader\);/\1 { LONG _sw = context->ckHdr.ckSize; context->ckHdr.ckSize = (LONG)( ((_sw \& 0xff) << 24) | ((_sw \& 0xff00) << 8) | ((_sw >> 8) \& 0xff00) | ((_sw >> 24) \& 0xff) ); }\n$1context->position += sizeof(ChunkHeader);/' "$srcfile" > "build/gen/$b.c"
+      grep -q "_sw = context->ckHdr.ckSize" "build/gen/$b.c" || {
+        echo "build-host: iffr ckSize swap did not apply" >&2; exit 1; }
+      srcfile="build/gen/$b.c"
+      ;;
+    iffw)
+      perl -0777 -pe 's/if \(0 > GWrite\(context->file, &context->ckHdr, sizeof\(ChunkHeader\)\)\)\s*return\(DOS_ERROR\);/\{ ChunkHeader _h = context->ckHdr; LONG _sw = _h.ckSize; _h.ckSize = (LONG)( ((_sw \& 0xff) << 24) | ((_sw \& 0xff00) << 8) | ((_sw >> 8) \& 0xff00) | ((_sw >> 24) \& 0xff) ); if (0 > GWrite(context->file, \&_h, sizeof(ChunkHeader))) return(DOS_ERROR); }/s' "$srcfile" > "build/gen/$b.c"
+      grep -q "ChunkHeader _h = context->ckHdr" "build/gen/$b.c" || {
+        echo "build-host: iffw ckSize swap did not apply" >&2; exit 1; }
+      srcfile="build/gen/$b.c"
+      ;;
+    dpiff)
+      perl -pe '
+        s/iffp = GetBMHD\(&formContext, &ilbmFrame\.bmHdr\);/iffp = GetBMHD(\&formContext, \&ilbmFrame.bmHdr); { BitMapHeader *_b = \&ilbmFrame.bmHdr; _b->w = (_b->w << 8) | (_b->w >> 8); _b->h = (_b->h << 8) | (_b->h >> 8); _b->x = (_b->x << 8) | ((_b->x >> 8) \& 0xff); _b->y = (_b->y << 8) | ((_b->y >> 8) \& 0xff); _b->transparentColor = (_b->transparentColor << 8) | (_b->transparentColor >> 8); _b->pageWidth = (_b->pageWidth << 8) | ((_b->pageWidth >> 8) \& 0xff); _b->pageHeight = (_b->pageHeight << 8) | ((_b->pageHeight >> 8) \& 0xff); }/;
+        s/iffp = GetBMHD\(&propContext, &ilbmFrame->bmHdr\);/iffp = GetBMHD(\&propContext, \&ilbmFrame->bmHdr); { BitMapHeader *_b = \&ilbmFrame->bmHdr; _b->w = (_b->w << 8) | (_b->w >> 8); _b->h = (_b->h << 8) | (_b->h >> 8); _b->x = (_b->x << 8) | ((_b->x >> 8) \& 0xff); _b->y = (_b->y << 8) | ((_b->y >> 8) \& 0xff); _b->transparentColor = (_b->transparentColor << 8) | (_b->transparentColor >> 8); _b->pageWidth = (_b->pageWidth << 8) | ((_b->pageWidth >> 8) \& 0xff); _b->pageHeight = (_b->pageHeight << 8) | ((_b->pageHeight >> 8) \& 0xff); }/;
+        s/CkErr\(PutCk\(&formContext, ID_BMHD, sizeof\(BitMapHeader\), \(BYTE \*\)&bmHdr\)\);/bmHdr.w = (bmHdr.w << 8) | (bmHdr.w >> 8); bmHdr.h = (bmHdr.h << 8) | (bmHdr.h >> 8); bmHdr.x = (bmHdr.x << 8) | ((bmHdr.x >> 8) \& 0xff); bmHdr.y = (bmHdr.y << 8) | ((bmHdr.y >> 8) \& 0xff); bmHdr.transparentColor = (bmHdr.transparentColor << 8) | (bmHdr.transparentColor >> 8); bmHdr.pageWidth = (bmHdr.pageWidth << 8) | ((bmHdr.pageWidth >> 8) \& 0xff); bmHdr.pageHeight = (bmHdr.pageHeight << 8) | ((bmHdr.pageHeight >> 8) \& 0xff); CkErr(PutCk(\&formContext, ID_BMHD, sizeof(BitMapHeader), (BYTE *)\&bmHdr));/;
+      ' "$srcfile" > "build/gen/$b.c"
+      grep -q "_b->pageHeight" "build/gen/$b.c" || {
+        echo "build-host: dpiff BMHD swap did not apply" >&2; exit 1; }
+      srcfile="build/gen/$b.c"
+      ;;
+  esac
   gcc -c $BASE $INC $STUBS -include compat/fakeos/printf-stub.h \
       -o "$OBJ/src/$b.o" "$srcfile"
 done

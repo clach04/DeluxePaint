@@ -62,26 +62,34 @@ void Flood(struct RastPort *rp, WORD mode, WORD x, WORD y) {
     (void)y;
 }
 
-/* The palette. SetRGB4 and friends talk to a Win32 palette, and the
- * display is a 1bpp DIB with no palette at all, so there is nothing to
- * set. They are no-ops rather than failures because src/ calls them
- * during startup (dpinit.c:438 DefaultPalette) and a failure there would
- * be reported as an error the user cannot act on.
- *
- * GetRGB4 must return something: palette.c:1205 stores the result and
- * ccycle.c:132 feeds it back into SetRGB4. Returning 0 gives black,
- * which is what a 1bpp display has. */
+/* The palette store lives in display.c (its only reader, and the
+ * portable test links include display.c without cuts.c). These keep
+ * the Amiga names src/ calls; GetRGB4 returns the stored entry:
+ * palette.c:1205 saves it and ccycle.c:132 feeds it back into
+ * SetRGB4. The old no-op returned 0 for every index, blacking every
+ * saved colour. */
+WORD PortablePaletteEntry(int index);
+int PortablePaletteCount(void);
+void PortablePaletteSet(int index, WORD color);
+void PortablePaletteLoad(const WORD *colors, int count);
+
 void SetRGB4(void *vp, LONG index, UWORD r, UWORD g, UWORD b) {
-    (void)vp; (void)index; (void)r; (void)g; (void)b;
+    (void)vp;
+    if (index < 0 || index >= 32) return;
+    PortablePaletteSet((int)index, (WORD)(((r & 15) << 8) | ((g & 15) << 4) | (b & 15)));
 }
 
 LONG GetRGB4(void *cm, LONG index) {
-    (void)cm; (void)index;
-    return 0;
+    (void)cm;
+    if (index < 0 || index >= 32) return 0;
+    return (LONG)(WORD)PortablePaletteEntry((int)index);
 }
 
 void LoadRGB4(void *vp, const WORD *colors, LONG count) {
-    (void)vp; (void)colors; (void)count;
+    (void)vp;
+    if (colors == NULL || count <= 0) return;
+    if (count > 32) count = 32;
+    PortablePaletteLoad(colors, (int)count);
 }
 
 /* ---- 1. v1 cuts: Intuition ---- */

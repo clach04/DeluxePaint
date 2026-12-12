@@ -259,13 +259,23 @@ LONG Seek(BPTR file, LONG position, LONG mode) {
         PortableErr(ERROR_OBJECT_NOT_FOUND);
         return -1;
     }
-    /* fflush before ftell: after a Write the stdio buffer holds data
-     * that ftell does not count, and SEEK_END would then be short by
-     * the buffered bytes. The Amiga has no buffer, so the flush is the
-     * portable layer's job, not the caller's. */
-    if (fflush(gFiles[file].fp) != 0) { PortableErr(LastErr()); return -1; }
+    /* ftell BEFORE fflush on a read stream: fflush discards the
+     * read-ahead buffer without rewinding the raw offset (measured:
+     * ftell then reports 4096, the CRT buffer end, instead of the
+     * logical 152, and every relative Seek lands 4K too far - the
+     * DPPS skip in KingTut.ilbm read garbage and failed BAD_IFF).
+     * The flush exists for the write case (buffered output is
+     * invisible to ftell, shorting SEEK_END); there the post-flush
+     * ftell is the true position. Read-only streams keep the
+     * pre-flush logical position; the absolute fseek below restores
+     * the exact target either way. */
     old = ftell(gFiles[file].fp);
     if (old < 0) { PortableErr(LastErr()); return -1; }
+    if (fflush(gFiles[file].fp) != 0) { PortableErr(LastErr()); return -1; }
+    if (gFiles[file].writable) {
+        old = ftell(gFiles[file].fp);
+        if (old < 0) { PortableErr(LastErr()); return -1; }
+    }
 
     if (mode == OFFSET_BEGINNING)      base = 0;
     else if (mode == OFFSET_CURRENT)   base = old;

@@ -18,12 +18,42 @@
 #include "portable/input.h"
 #include "portable/exec.h"
 
+/* Palette store (this file): 32 entries of 12-bit Amiga colour
+ * (0x0RGB) that PresentWindow expands planes through. cuts.c
+ * SetRGB4/GetRGB4/LoadRGB4 write here; one ViewPort on this host. */
+static WORD gPalette[32];
+static int gPaletteN = 0;
+
+WORD PortablePaletteEntry(int index) {
+    if (index < 0 || index >= 32) return 0;
+    return gPalette[index];
+}
+
+int PortablePaletteCount(void) {
+    return gPaletteN;
+}
+
+void PortablePaletteSet(int index, WORD color) {
+    if (index < 0 || index >= 32) return;
+    gPalette[index] = color;
+    if (index + 1 > gPaletteN) gPaletteN = index + 1;
+}
+
+void PortablePaletteLoad(const WORD *colors, int count) {
+    int i;
+    if (colors == NULL || count <= 0) return;
+    if (count > 32) count = 32;
+    for (i = 0; i < count; i++) gPalette[i] = colors[i];
+    gPaletteN = count;
+}
+
 struct PortableScreen {
     HBITMAP dib;     /* 24bpp, 640x400, bottom-up; B,G,R per pixel */
     UBYTE  *bits;    /* the DIB section, allocated by GDI */
     ULONG   stride;  /* bytes per DIB scanline, w * 3 padded to LONG */
     WORD    width;
     WORD    height;
+    WORD    depth;   /* bitplanes of windows on this screen (ns->Depth) */
 };
 
 struct PortableWindow {
@@ -138,14 +168,28 @@ static UWORD PortableVkToRaw(UWORD vk) {
     }
 }
 
-/* FNV-1a over plane 0 (PresentWindow shows plane 0 only). Kept in
- * one place so PresentWindow and PortablePresentAll agree on what
- * "unchanged" means. */
+/* FNV-1a over every plane plus the palette, because PresentWindow
+ * now shows all planes through the palette: a planes-1..4-only
+ * change or a palette-only change must still present. Kept in one
+ * place so PresentWindow and PortablePresentAll agree. */
 static ULONG PlaneHash(struct BitMap *bm) {
     ULONG h = 2166136261u, n = (ULONG)bm->BytesPerRow * bm->Rows, i;
-    for (i = 0; i < n; i++) {
-        h ^= bm->Planes[0][i];
-        h *= 16777619u;
+    int p, depth = bm->Depth;
+    if (depth < 1) depth = 1;
+    if (depth > 8) depth = 8;
+    for (p = 0; p < depth; p++) {
+        if (bm->Planes[p] == NULL) continue;
+        for (i = 0; i < n; i++) {
+            h ^= bm->Planes[p][i];
+            h *= 16777619u;
+        }
+    }
+    {
+        int c, cnt = PortablePaletteCount();
+        for (c = 0; c < cnt; c++) {
+            h ^= (ULONG)(WORD)PortablePaletteEntry(c);
+            h *= 16777619u;
+        }
     }
     return h;
 }
@@ -167,14 +211,14 @@ static void PresentWindow(struct Window *w) {
     assert(ps != NULL);
     if (ps->dib == NULL) return;
 
-    /* Expand plane 0 of the window's RastPort into the DIB, one
-     * scanline at a time, WITH a vertical flip: plane row 0 is the
-     * TOP row, but this DIB is bottom-up (positive biHeight), so
-     * memory row 0 displays at the BOTTOM. Plane row y must land in
-     * DIB row (height-1-y). The old "no flip either way" note was
-     * wrong (measured: UNDO text-icon cell matches its template
-     * 121/121 FLIPPED in screenshots, 121/121 upright in the plane;
-     * symmetric test patterns hid it for a whole phase). */
+    /* Expand every plane of the window's RastPort through the
+     * palette into the DIB, one scanline at a time, WITH a vertical
+     * flip: plane row 0 is the TOP row, but this DIB is bottom-up
+     * (positive biHeight), so memory row 0 displays at the BOTTOM.
+     * Plane row y must land in DIB row (height-1-y). The old
+     * 'no flip' note was wrong (measured: UNDO text-icon cell
+     * matches its template 121/121 FLIPPED in screenshots,
+     * 121/121 upright in the plane; symmetric test patterns hid it). */
     /* RPort holds a RastPort* in a Layer slot; see the comment above
      * OpenWindow. Going through ->rp would read the RastPort's first
      * field (BitMap) as if it were a Layer. */
@@ -182,23 +226,37 @@ static void PresentWindow(struct Window *w) {
     assert(rp != NULL);
     bm = rp->BitMap;
     assert(bm != NULL && bm->Planes[0] != NULL);
-    /* 24bpp, no palette. Measured on this host: CreatePalette succeeds
-     * but RealizePalette returns 0 and GetPaletteEntries reports
-     * nothing, so every palette-based path renders with the default
-     * palette. Writing literal B,G,R sidesteps GDI palette state
-     * entirely. The Amiga plane stays 1bpp planar; only this expansion
-     * is 24bpp. */
-    for (y = 0; y < ps->height; y++) {
-        const UBYTE *src = bm->Planes[0] +
-                           (ULONG)y * bm->BytesPerRow;
-        UBYTE *dst = ps->bits + (ULONG)(ps->height - 1 - y) * ps->stride;
-        for (x = 0; x < ps->width; x++) {
-            if (src[x >> 3] & (0x80 >> (x & 7))) {
-                dst[0] = 255; dst[1] = 255; dst[2] = 255;   /* B,G,R */
-            } else {
-                dst[0] = 0;   dst[1] = 0;   dst[2] = 0;
+    /* 24bpp DIB, literal B,G,R per pixel (no GDI palette: measured
+     * CreatePalette/RealizePalette dead on this host). Pixel colour
+     * index = bits gathered across planes 0..Depth-1, looked up in
+     * the cuts.c palette store; unset entries are black. The old
+     * plane-0-only black/white expansion is gone: it hid every
+     * loaded picture and every plane 1-4 drawing change. */
+    {
+        int depth = bm->Depth;
+        WORD pal[32];
+        int p, c;
+        if (depth < 1) depth = 1;
+        if (depth > 5) depth = 5;
+        for (c = 0; c < 32; c++) pal[c] = PortablePaletteEntry(c);
+        for (y = 0; y < ps->height; y++) {
+            const UBYTE *rowbase[5];
+            UBYTE *dst;
+            for (p = 0; p < depth; p++)
+                rowbase[p] = bm->Planes[p] ? bm->Planes[p] + (ULONG)y * bm->BytesPerRow : NULL;
+            dst = ps->bits + (ULONG)(ps->height - 1 - y) * ps->stride;
+            for (x = 0; x < ps->width; x++) {
+                int idx = 0;
+                UBYTE bit = (UBYTE)(0x80u >> (x & 7));
+                WORD col;
+                for (p = 0; p < depth; p++)
+                    if (rowbase[p] && (rowbase[p][x >> 3] & bit)) idx |= (1 << p);
+                col = pal[idx & 31];
+                dst[0] = (UBYTE)(((col & 15) * 255) / 15);
+                dst[1] = (UBYTE)((((col >> 4) & 15) * 255) / 15);
+                dst[2] = (UBYTE)((((col >> 8) & 15) * 255) / 15);
+                dst += 3;
             }
-            dst += 3;
         }
     }
 
@@ -515,6 +573,7 @@ struct Screen *OpenScreen(struct NewScreen *ns) {
     ps->bits   = (UBYTE *)bits;   /* owned by the DIB section */
     ps->width  = w;
     ps->height = h;
+    ps->depth  = ns->Depth > 0 ? (WORD)ns->Depth : 1;
     /* A 24bpp scanline is w*3 bytes, already a multiple of 4 when w is
      * a multiple of 4, but the DIB stride is always LONG-aligned. */
     ps->stride = (ULONG)(((w * 3) + 3) & ~3UL);
@@ -771,23 +830,33 @@ struct Window *OpenWindow(struct NewWindow *nw) {
     assert(bm != NULL);
     TRACE("window: b bm=%p\n", (void *)bm);
     /* Planes[8] is inline (NDK layout); AllocMem(MEMF_CLEAR) above
-     * already zeroed it. Depth is 1 here but src/ indexes Planes[i]
-     * up to a bitmap's Depth, and 8 slots always exist. */
+     * already zeroed it. Depth follows the screen (ns->Depth): a
+     * 1-plane window bitmap silently dropped planes 1-4 on every
+     * hidbm->screen refresh copy, so loaded pictures and multi-plane
+     * drawing presented as colour index 0/1 only (hash:1e0dcbf1). */
     TRACE("window: c planes=%p\n", (void *)bm->Planes);
     bm->BytesPerRow = (UWORD)(((w->Width + 15) / 16) * 2);
     bm->Rows = w->Height;
-    bm->Depth = 1;
+    {
+        struct PortableScreen *sps = w->WScreen ? w->WScreen->portable : NULL;
+        int d = sps ? sps->depth : 1;
+        int p;
+        if (d < 1) d = 1;
+        if (d > 8) d = 8;
+        bm->Depth = (UBYTE)d;
+        /* Each plane is the window's own, BytesPerRow * Rows (not
+         * the screen DIB: pointing plane 0 there made WritePixel
+         * scatter bits at 1bpp stride while PresentWindow read the
+         * same memory back as a plane - noise). */
+        for (p = 0; p < d; p++) {
+            bm->Planes[p] = (PLANEPTR)AllocMem(
+                (ULONG)bm->BytesPerRow * bm->Rows, MEMF_CLEAR);
+            assert(bm->Planes[p] != NULL);
+            memset(bm->Planes[p], 0, (size_t)bm->BytesPerRow * bm->Rows);
+        }
+    }
     TRACE("window: d bpr=%u rows=%u\n", (unsigned)bm->BytesPerRow,
           (unsigned)bm->Rows);
-    /* The plane is the window's own, BytesPerRow * Rows, NOT the
-     * screen's 8bpp DIB. Pointing plane 0 at ps->bits made WritePixel
-     * scatter bits through the DIB at 1bpp stride while PresentWindow
-     * read the same memory back as a plane: two surfaces, one
-     * allocation, and the window showed noise. */
-    bm->Planes[0] = (PLANEPTR)AllocMem((ULONG)bm->BytesPerRow * bm->Rows,
-                                       MEMF_CLEAR);
-    assert(bm->Planes[0] != NULL);
-    memset(bm->Planes[0], 0, (size_t)bm->BytesPerRow * bm->Rows);
     rp->BitMap = bm;
     /* RPort is a struct Layer * in the Amiga layout, but every src/ use
      * assigns it straight into a RastPort*, so the RastPort is stored in
