@@ -118,7 +118,13 @@ static UWORD PortableVkToRaw(UWORD vk) {
     case VK_RSHIFT:   return 0x61;
     case VK_CONTROL:  return 0x63;
     case VK_MENU:
-        return (GetAsyncKeyState(VK_RMENU) & 0x8000) ? 0x64 : 0x64;
+        /* Was `? 0x64 : 0x64`: RightAlt (0x65) never emitted, so a
+         * right-Alt keyup orphaned LeftAlt. On keydown the right
+         * key is still down (0x8000 set); on keyup it is already
+         * clear, so both sides can read left -- harmless, since
+         * keyjunk ORs them into AltKey and WM_KILLFOCUS below
+         * releases both sides anyway. */
+        return (GetAsyncKeyState(VK_RMENU) & 0x8000) ? 0x65 : 0x64;
     case VK_LMENU:    return 0x64;
     case VK_RMENU:    return 0x64;
     case VK_CAPITAL:  return 0x62;
@@ -364,6 +370,22 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
+    case WM_KILLFOCUS:
+        /* A keyup lost to focus change (Alt+Tab while Shift held)
+         * orphans that side in keyjunk's Lshift/Rshift flags
+         * forever: ShiftKey stays set, Constrain() never clears
+         * CONS_HORIZ/VERT, one axis locks. Symmetric release of
+         * both sides is safe: keyjunk ORs each pair, and a key
+         * still physically held re-asserts on its next keydown
+         * (auto-repeat); on refocus the user re-presses. */
+        if (w != NULL) {
+            static const UWORD mods[] = { 0x60, 0x61, 0x63, 0x64, 0x65 };
+            unsigned i;
+            for (i = 0; i < sizeof(mods) / sizeof(mods[0]); i++)
+                PortablePostEvent(w, RAWKEY, (UWORD)(mods[i] | 0x80), 0,
+                                  NULL, w->MouseX, w->MouseY);
+        }
+        return 0;
     case WM_SYSCOMMAND:
         /* The system menu (Alt+Space, or the title bar's menu) sends
          * SC_CLOSE for Close. The borderless window has no title bar to
