@@ -1,0 +1,1 @@
+Parent hash:18ab8d42. tools/byteswap-chip.pl swaps hex literals in __chip blocks in 9 src files because BE words are read bytewise and garble on LE. Replace with a small C scanner compiled by gcc in build-host.sh, or ifdef blocks in src. Verify panel icons via probe_click SCAN/THUMB plus 5 suites. Decide last, case by case.
