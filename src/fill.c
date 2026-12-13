@@ -193,6 +193,15 @@ nothing then the lastRight need not be done at all */
 	    pushSpan(dir,xtl,xtr,yn);
 	    fillStrip(xtl,yn,xtr);
 	    if (xtr==xmr) break;
+#ifdef PORTABLE_HOST
+	    /* xtr can overshoot xmr on complex masks (photo content):
+	     * == never fires then and xtl sticks at fxmax spinning
+	     * forever (measured: KingTut fill hang, 227k iters). 
+	     * TODO(Amiga): check whether original hardware path has
+	     * the same latent hang - overshoot may be unreachable
+	     * with true Amiga blitter mask semantics. */
+	    if (xtr>xmr) break;
+#endif
 	    xtl = firstRight(xtr+1,yn);
 	    } 
 	xl -=2; xr +=2;
