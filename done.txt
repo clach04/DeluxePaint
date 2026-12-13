@@ -1,2 +1,3 @@
 x 2026-11-29 (B) 2026-11-29 src/ K&R empty-parameter redeclarations clash with portable prototypes hash:9afaba81 +deluxepaint @bug
 x 2026-12-12 (B) 2026-12-11 Panel corruption after large-brush paint (post-bltsize-fix) hash:49a7af25 +dpaint @bug
+x 2026-12-12 (C) 2026-12-12 argv ILBM load + colour present (KingTut.ilbm) hash:1e0dcbf1 +dpaint @feature

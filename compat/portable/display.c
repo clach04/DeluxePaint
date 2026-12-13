@@ -332,9 +332,19 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
          * from an IntuiMessage with Class MENUPICK, whose Code it
          * decodes with MENUNUM/ITEMNUM/SUBNUM (pane.c:387). Post one. */
         gMenuPick = (WORD)LOWORD(wp);
-        if (w != NULL)
+        if (w != NULL) {
+            /* Amiga posts MENUVERIFY before the menu opens; its
+             * handler (pane.c) runs FixMenCols, which saves palette
+             * regs 0/1/30/31. Without it, the MENUPICK handler's
+             * UnFixMenCols restores never-saved svcol* (still zero)
+             * and zeroes those regs on every menu pick (measured:
+             * ILBM round-trip CMAP regs 1 and 30 saved as black).
+             * Post MENUVERIFY first so save/restore pair up. */
+            PortablePostEvent(w, MENUVERIFY, 0, 0, NULL,
+                              w->MouseX, w->MouseY);
             PortablePostEvent(w, MENUPICK, (UWORD)LOWORD(wp), 0, NULL,
                               w->MouseX, w->MouseY);
+        }
         return 0;
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:

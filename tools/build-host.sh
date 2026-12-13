@@ -105,16 +105,25 @@ for f in src/*.c; do
       srcfile="build/gen/$b.c"
       ;;
     iffw)
-      perl -0777 -pe 's/if \(0 > GWrite\(context->file, &context->ckHdr, sizeof\(ChunkHeader\)\)\)\s*return\(DOS_ERROR\);/\{ ChunkHeader _h = context->ckHdr; LONG _sw = _h.ckSize; _h.ckSize = (LONG)( ((_sw \& 0xff) << 24) | ((_sw \& 0xff00) << 8) | ((_sw >> 8) \& 0xff00) | ((_sw >> 24) \& 0xff) ); if (0 > GWrite(context->file, \&_h, sizeof(ChunkHeader))) return(DOS_ERROR); }/s' "$srcfile" > "build/gen/$b.c"
+      # Header swap (known sizes) plus PutCkEnd patch-back swap:
+      # unknown-size chunks (FORM, BODY) seek back and overwrite the
+      # header size with bytesSoFar; that write must be byte-swapped
+      # too or the on-disk size is little-endian (measured: FORM
+      # size 0x80, BODY never reached). Appending the swap-restore
+      # after the PutCk call keeps PutBODY's bmHdr checks in host
+      # order (see dpiff case below).
+      perl -0777 -pe 'BEGIN{$pa="WORD zero = 0;"; $na="WORD zero = 0; LONG _psw;"} s/\Q$pa\E/$na/; s/if \(0 > GWrite\(context->file, &context->ckHdr, sizeof\(ChunkHeader\)\)\)\s*return\(DOS_ERROR\);/\{ ChunkHeader _h = context->ckHdr; LONG _sw = _h.ckSize; _h.ckSize = (LONG)( ((_sw \& 0xff) << 24) | ((_sw \& 0xff00) << 8) | ((_sw >> 8) \& 0xff00) | ((_sw >> 24) \& 0xff) ); if (0 > GWrite(context->file, \&_h, sizeof(ChunkHeader))) return(DOS_ERROR); }/s; BEGIN{$pb="0 > GWrite(context->file, &context->bytesSoFar, sizeof(LONG))"; $nb="0 > GWrite(context->file, &_psw, sizeof(LONG))"} s/\Q$pb\E/$nb/; BEGIN{$pc="if ( 0 > GSeek(context->file,"; $nc="_psw = context->bytesSoFar; _psw = (LONG)( ((_psw & 0xff) << 24) | ((_psw & 0xff00) << 8) | ((_psw >> 8) & 0xff00) | ((_psw >> 24) & 0xff) ); if ( 0 > GSeek(context->file,"} s/\Q$pc\E/$nc/;' "$srcfile" > "build/gen/$b.c"
       grep -q "ChunkHeader _h = context->ckHdr" "build/gen/$b.c" || {
         echo "build-host: iffw ckSize swap did not apply" >&2; exit 1; }
+      grep -q "_psw = context->bytesSoFar" "build/gen/$b.c" || {
+        echo "build-host: iffw PutCkEnd patch swap did not apply" >&2; exit 1; }
       srcfile="build/gen/$b.c"
       ;;
     dpiff)
       perl -pe '
         s/iffp = GetBMHD\(&formContext, &ilbmFrame\.bmHdr\);/iffp = GetBMHD(\&formContext, \&ilbmFrame.bmHdr); { BitMapHeader *_b = \&ilbmFrame.bmHdr; _b->w = (_b->w << 8) | (_b->w >> 8); _b->h = (_b->h << 8) | (_b->h >> 8); _b->x = (_b->x << 8) | ((_b->x >> 8) \& 0xff); _b->y = (_b->y << 8) | ((_b->y >> 8) \& 0xff); _b->transparentColor = (_b->transparentColor << 8) | (_b->transparentColor >> 8); _b->pageWidth = (_b->pageWidth << 8) | ((_b->pageWidth >> 8) \& 0xff); _b->pageHeight = (_b->pageHeight << 8) | ((_b->pageHeight >> 8) \& 0xff); }/;
         s/iffp = GetBMHD\(&propContext, &ilbmFrame->bmHdr\);/iffp = GetBMHD(\&propContext, \&ilbmFrame->bmHdr); { BitMapHeader *_b = \&ilbmFrame->bmHdr; _b->w = (_b->w << 8) | (_b->w >> 8); _b->h = (_b->h << 8) | (_b->h >> 8); _b->x = (_b->x << 8) | ((_b->x >> 8) \& 0xff); _b->y = (_b->y << 8) | ((_b->y >> 8) \& 0xff); _b->transparentColor = (_b->transparentColor << 8) | (_b->transparentColor >> 8); _b->pageWidth = (_b->pageWidth << 8) | ((_b->pageWidth >> 8) \& 0xff); _b->pageHeight = (_b->pageHeight << 8) | ((_b->pageHeight >> 8) \& 0xff); }/;
-        s/CkErr\(PutCk\(&formContext, ID_BMHD, sizeof\(BitMapHeader\), \(BYTE \*\)&bmHdr\)\);/bmHdr.w = (bmHdr.w << 8) | (bmHdr.w >> 8); bmHdr.h = (bmHdr.h << 8) | (bmHdr.h >> 8); bmHdr.x = (bmHdr.x << 8) | ((bmHdr.x >> 8) \& 0xff); bmHdr.y = (bmHdr.y << 8) | ((bmHdr.y >> 8) \& 0xff); bmHdr.transparentColor = (bmHdr.transparentColor << 8) | (bmHdr.transparentColor >> 8); bmHdr.pageWidth = (bmHdr.pageWidth << 8) | ((bmHdr.pageWidth >> 8) \& 0xff); bmHdr.pageHeight = (bmHdr.pageHeight << 8) | ((bmHdr.pageHeight >> 8) \& 0xff); CkErr(PutCk(\&formContext, ID_BMHD, sizeof(BitMapHeader), (BYTE *)\&bmHdr));/;
+        s/CkErr\(PutCk\(&formContext, ID_BMHD, sizeof\(BitMapHeader\), \(BYTE \*\)&bmHdr\)\);/bmHdr.w = (bmHdr.w << 8) | (bmHdr.w >> 8); bmHdr.h = (bmHdr.h << 8) | (bmHdr.h >> 8); bmHdr.x = (bmHdr.x << 8) | ((bmHdr.x >> 8) \& 0xff); bmHdr.y = (bmHdr.y << 8) | ((bmHdr.y >> 8) \& 0xff); bmHdr.transparentColor = (bmHdr.transparentColor << 8) | (bmHdr.transparentColor >> 8); bmHdr.pageWidth = (bmHdr.pageWidth << 8) | ((bmHdr.pageWidth >> 8) \& 0xff); bmHdr.pageHeight = (bmHdr.pageHeight << 8) | ((bmHdr.pageHeight >> 8) \& 0xff); CkErr(PutCk(\&formContext, ID_BMHD, sizeof(BitMapHeader), (BYTE *)\&bmHdr)); bmHdr.w = (bmHdr.w << 8) | (bmHdr.w >> 8); bmHdr.h = (bmHdr.h << 8) | (bmHdr.h >> 8); bmHdr.x = (bmHdr.x << 8) | ((bmHdr.x >> 8) \& 0xff); bmHdr.y = (bmHdr.y << 8) | ((bmHdr.y >> 8) \& 0xff); bmHdr.transparentColor = (bmHdr.transparentColor << 8) | (bmHdr.transparentColor >> 8); bmHdr.pageWidth = (bmHdr.pageWidth << 8) | ((bmHdr.pageWidth >> 8) \& 0xff); bmHdr.pageHeight = (bmHdr.pageHeight << 8) | ((bmHdr.pageHeight >> 8) \& 0xff);/;
       ' "$srcfile" > "build/gen/$b.c"
       grep -q "_b->pageHeight" "build/gen/$b.c" || {
         echo "build-host: dpiff BMHD swap did not apply" >&2; exit 1; }
