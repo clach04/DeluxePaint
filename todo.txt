@@ -1,4 +1,3 @@
 (C) 2026-12-09 Real/user-provided font faces instead of Courier/Consolas substitutes hash:8af3dc4a +portable @fonts
 (C) 2026-12-11 Intermittent single-axis drawing + horizontal line on relaunch hash:4ad4fc38 +dpaint @bug
-(D) 2026-12-13 Boundary Flood() stub in cuts.c - implement or confirm dead hash:77340fa4 +dpaint @task
 (C) 2026-12-13 Intermittent crash on real-mouse use (user report 2026-12-13, not reproduced) hash:4da81ccf +dpaint @bug

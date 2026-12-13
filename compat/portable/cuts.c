@@ -12,9 +12,9 @@
  *     equivalent for (docs/audit/amiga-api-gaps.md class C). BNDRYOFF is
  *     the one; the menu macros are in portable/display.h because they
  *     are macros, not functions.
- *  3. Step 8. Flood and the palette are here, but a no-op Flood is
- *     indistinguishable from a broken one until something draws, so they
- *     are flagged rather than pretended at.
+ *  3. Step 8. The palette wrappers below are real (store in
+ *     display.c). Flood was a no-op here until step 8 made
+ *     ReadPixel/WritePixel real; it is now implemented below.
  *
  * A stub that returns success would be worse than no stub: src/ would
  * believe the palette changed, or that the requester was answered, and
@@ -47,19 +47,69 @@ void BNDRYOFF(struct RastPort *rp) {
 
 /* ---- 3. step 8, flagged ---- */
 
-/* Flood fills a region bounded by a colour. It needs the real
- * WritePixel/ReadPixel that step 8 makes, so it is a no-op here.
- *
- * This is the one stub that is not honest on its own: PFloodBndry
- * (src/pgraph.c:311) is how the flood tool paints, and a no-op means the
- * tool silently does nothing. That is the same shape as the rest of the
- * v1 cuts, but it is a drawing feature rather than a UI one, so it is
- * called out instead of being left to be discovered. */
+/* Flood: Amiga boundary/area fill on the portable RastPort.
+ * mode 1 (PFloodBndry, src/pgraph.c): fill with FgPen every pixel
+ * reachable from (x,y) without crossing BgPen; mode 0: fill the
+ * seed-colour region. Span-stack scanline fill via ReadPixel/
+ * WritePixel (real since step 8, hence no longer a stub).
+ * Pixels already painted FgPen count as done, which terminates
+ * the walk; a seed already FgPen or on the boundary is a no-op.
+ * Clipped to the bitmap. No caller passes mode 1 today
+ * (mFillArea(YES) is dead, IM_fill uses FillArea) - implemented
+ * so the seam is honest if wired. */
+struct FloodSpan { WORD xl, xr, y; };
+#define FLOOD_STACK 4096
+static int FloodFillable(struct RastPort *rp, WORD mode, WORD seedcol,
+                         WORD px, WORD py) {
+    WORD c = ReadPixel(rp, px, py);
+    if (mode == 1) return c != rp->BgPen && c != rp->FgPen;
+    return c == seedcol;
+}
 void Flood(struct RastPort *rp, WORD mode, WORD x, WORD y) {
-    (void)rp;
-    (void)mode;
-    (void)x;
-    (void)y;
+    static struct FloodSpan stack[FLOOD_STACK];
+    WORD w, h;
+    int top;
+    WORD seedcol;
+    if (rp == NULL || rp->BitMap == NULL) return;
+    w = (WORD)(rp->BitMap->BytesPerRow * 8);
+    h = rp->BitMap->Rows;
+    if (x >= w || y >= h) return;
+    seedcol = ReadPixel(rp, x, y);
+    if (!FloodFillable(rp, mode, seedcol, x, y)) return;
+    top = 0;
+    stack[top].xl = stack[top].xr = x;
+    stack[top].y = y;
+    top++;
+    while (top > 0) {
+        struct FloodSpan s = stack[--top];
+        int xl = s.xl, xr = s.xr, yy = s.y;
+        int dir;
+        while (xl > 0 && FloodFillable(rp, mode, seedcol, (WORD)(xl - 1), (WORD)yy))
+            xl--;
+        while (xr + 1 < w && FloodFillable(rp, mode, seedcol, (WORD)(xr + 1), (WORD)yy))
+            xr++;
+        {
+            int px;
+            for (px = xl; px <= xr; px++)
+                WritePixel(rp, (WORD)px, (WORD)yy);
+        }
+        for (dir = -1; dir <= 1; dir += 2) {
+            int ny = yy + dir;
+            int px = xl;
+            if (ny < 0 || ny >= h) continue;
+            while (px <= xr) {
+                if (FloodFillable(rp, mode, seedcol, (WORD)px, (WORD)ny)) {
+                    int sx = px;
+                    struct FloodSpan ns;
+                    while (px <= xr
+                           && FloodFillable(rp, mode, seedcol, (WORD)px, (WORD)ny))
+                        px++;
+                    ns.xl = (WORD)sx; ns.xr = (WORD)(px - 1); ns.y = (WORD)ny;
+                    if (top < FLOOD_STACK) stack[top++] = ns;
+                } else px++;
+            }
+        }
+    }
 }
 
 /* The palette store lives in display.c (its only reader, and the
