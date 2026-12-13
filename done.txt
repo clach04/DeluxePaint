@@ -6,3 +6,4 @@ x 2026-12-12 (C) 2026-12-12 Site 5-7: iff ckSize/BMHD swaps as #ifdef PORTABLE_H
 x 2026-12-12 (C) 2026-12-12 Site 3: SHORT ShiftKey/Ctrl externs without sed - types.h check, else #ifdef hash:1aae7479 +dpaint @task
 x 2026-12-12 (D) 2026-12-12 Site 4: chip byteswap without Perl hash:fd3a0507 +dpaint @task
 x 2026-12-12 (C) 2026-12-12 Remove Perl/sed patching from build-host.sh, migrate generated copies to flagged #ifdef sites hash:18ab8d42 +dpaint @task
+x 2026-12-13 (B) 2026-11-29 S4 input: no pump thread, Wait pumps messages itself hash:45cc375c +deluxepaint @decision
