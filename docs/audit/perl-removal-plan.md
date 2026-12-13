@@ -9,9 +9,9 @@ hash:341cdea8 (sites 5-7), hash:1aae7479 (site 3), hash:fd3a0507
 Rules live in `docs/audit/PLAN.md` Hard rule 1 (when editing is OK,
 shared-file approval, no invisible forks). This file is inventory
 and staging only - do not restate rules here. Build-tool target
-for this plan: `sh` + `gcc` only, no Perl, no sed; standalone
-MinGW/MSYS2 gcc, not the Strawberry tree (PATH export deletion is
-the last step, once sites 1-7 are done).
+for this plan: `sh` + `gcc` only, no Perl, no sed. gcc provenance
+is out of scope: Strawberry PATH export stays (only working gcc
+on this host; overridable, guarded by `command -v gcc`).
 
 ## Current inventory (7 sites in tools/build-host.sh)
 
@@ -131,7 +131,8 @@ fnbms, palbms, penmenu, pgraph): BE words read bytewise
 
 ## Finish line
 
-`grep -n "perl\|sed " tools/build-host.sh` empty except comments;
-`tools/byteswap-chip.pl` deleted; Strawberry PATH export gone;
-build from documented standalone gcc; PLAN.md hard rule 1 replaced
+no `perl`/`sed` patch invocations in `tools/build-host.sh`
+(PATH export line excepted);
+`tools/byteswap-chip.pl` deleted; PLAN.md hard rule 1 replaced
 by the restated rule above. Parent hash:18ab8d42 closes then.
+(Strawberry gcc PATH export intentionally kept - see Rule.)
