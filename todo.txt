@@ -2,7 +2,6 @@
 (C) 2026-12-09 Real/user-provided font faces instead of Courier/Consolas substitutes hash:8af3dc4a +portable @fonts
 (C) 2026-12-11 Intermittent single-axis drawing + horizontal line on relaunch hash:4ad4fc38 +dpaint @bug
 (C) 2026-12-12 Remove Perl/sed patching from build-host.sh, migrate generated copies to flagged #ifdef sites hash:18ab8d42 +dpaint @task
-(C) 2026-12-12 Site 1-2: fix packer.h PackRow decl + MakeID in place, delete build/s5 generation hash:4eadde6c +dpaint @task
 (C) 2026-12-12 Site 5-7: iff ckSize/BMHD swaps as #ifdef PORTABLE_HOST in src, drop Perl iffr/iffw/dpiff patches hash:341cdea8 +dpaint @task
 (C) 2026-12-12 Site 3: SHORT ShiftKey/Ctrl externs without sed - types.h check, else #ifdef hash:1aae7479 +dpaint @task
 (D) 2026-12-12 Site 4: chip byteswap without Perl hash:fd3a0507 +dpaint @task

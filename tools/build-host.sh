@@ -8,7 +8,7 @@
 #   build/host-objs/portable/p_<name>.o compat/portable/*.c, no force-includes
 #   build/host-objs/lattice.o           compat/lattice.c, force-included stubs
 #   build/host-objs/prism_src.o         copy of prism.o, main renamed SrcMain
-#   build/s5/iff/packer.h               generated (see below); -Ibuild/s5 first
+#   build/s5/iff/iff.h                  generated LE MakeID (see below); -Ibuild/s5 first
 #
 # Usage:
 #   sh tools/build-host.sh            # clean rebuild + link build/dpaint.exe
@@ -20,9 +20,8 @@
 #
 # Flags (from NEXT-SESSION.md, measured):
 #   -Ibuild/s5 -Isrc -Icompat -Icompat/fakeos. -Ibuild/s5 MUST come first:
-#   packerf.c includes "iff/packer.h" and both compat/iff/packer.h (broken)
-#   and build/s5/iff/packer.h (fixed) match, so search order decides. src/
-#   and compat/lattice.c
+#   iff.h MakeID must be the generated LE copy until sites 5-7 move
+#   ckID swaps into src seams (hash:341cdea8). src/ and compat/lattice.c
 #   force-include amiga-stubs.h + __chip.h (+ printf-stub.h except lattice.c,
 #   which includes stdio.h itself). compat/portable/*.c: no force-includes.
 set -e
@@ -37,13 +36,9 @@ INC="-Ibuild/s5 -Isrc -Icompat -Icompat/fakeos"
 BASE="-O1 -DDOWB -DPORTABLE_HOST -m64 -mwindows"
 STUBS="-include compat/fakeos/amiga-stubs.h -include compat/fakeos/__chip.h"
 
-# packerf.c: compat/iff/packer.h declares PackRow with implicit int, but
-# src/packerf.c defines it as LONG. The host compiles against a generated
-# copy with the return type fixed; src/ and compat/ iff/ are untouched.
+# PackRow: compat/iff/packer.h now declares LONG in place (site 1,
+# hash:4eadde6c, approved; endian-neutral, both builds). No s5 copy.
 mkdir -p build/s5/iff
-sed 's|^extern PackRow(|extern LONG PackRow(|' compat/iff/packer.h > build/s5/iff/packer.h
-grep -q '^extern LONG PackRow(' build/s5/iff/packer.h || {
-  echo "build-host: PackRow fix did not apply to generated packer.h" >&2; exit 1; }
 
 # iff.h: MakeID packs big-endian for the Amiga, but chunk headers are
 # read wholesale into LONGs; on this little-endian host the ID

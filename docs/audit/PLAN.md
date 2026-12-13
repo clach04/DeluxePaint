@@ -5,8 +5,32 @@ here. Do not re-audit; the audit is done and referenced below.
 
 ## Hard rules
 
-1. **Never edit `src/`.** Two known defects there stay as they are
-   (see "Known defects"). If a fix seems necessary, stop and ask.
+1. **When editing is OK.** This project has two builds sharing
+   most files: host gcc (`tools/build-host.sh`, `-DPORTABLE_HOST`)
+   and vbcc Amiga (`Makefile`, `-Isrc -Icompat`). Edit rights
+   differ by file class. When in doubt, stop and ask - asking is
+   always cheaper than a broken cross-build.
+   - `compat/portable/` (host-only Win32 layer): edit freely.
+     Never referenced by the Amiga build.
+   - `src/*.c` (generic logic): never change behaviour. Upstream
+     bugs are flagged here and in issues, not fixed in place.
+     Porting seams only: `#ifdef PORTABLE_HOST` blocks with a
+     one-line reason (precedent: step 8 guards in blitops,
+     maskblit, pgraph, modes, box, magwin, prism.h). Two known
+     defects stay as they are (see "Known defects").
+   - Shared files - `compat/iff/`, `compat/fakeos/`,
+     `compat/lattice.c`, `Makefile`, `src/*.h`: **explicit user
+     approval before any edit, every time.** Both builds consume
+     them (`Makefile` `-Icompat`, host build `-Icompat`). "Port-
+     owned" does not mean host-only. Show the exact diff first.
+     Host differences go in `#ifdef PORTABLE_HOST` branches with
+     the Amiga branch byte-identical; never replace shared
+     behaviour unconditionally (2026-12-13: unconditional LE
+     MakeID in `compat/iff/iff.h` would reverse every chunk ID
+     on m68k; caught before commit).
+   - No invisible forks: no build-time string surgery on
+     generated copies. The port delta must be visible in
+     `git diff` (see `docs/audit/perl-removal-plan.md`).
 2. **ASCII only** in everything you write.
 3. **Never `git commit`, `git push`, `git add -A`, or `git add .`.**
    List files explicitly. Commit only when asked.
@@ -25,7 +49,8 @@ here. Do not re-audit; the audit is done and referenced below.
 - The program is 78 K&R C files that include `system.h`, which includes
   the Amiga NDK. `src/` calls Amiga APIs directly and reads Amiga struct
   fields. The port works by providing those headers and
-  implementations under `compat/`; `src/` never changes.
+  implementations under `compat/`; generic `src/` logic never changes
+  (only flagged `#ifdef PORTABLE_HOST` seams - see Hard rule 1).
 - The portable layer must be **shaped like Amiga**, not like Win32:
   `struct RastPort` keeps `BitMap*`, `FgPen`, `DrawMode`, `minterms`;
   GDI calls happen inside `BltBitMap`, `Text`, `RectFill`.
@@ -38,9 +63,10 @@ here. Do not re-audit; the audit is done and referenced below.
 ## Done criteria that apply to every step
 
 - The step's files exist and compile with the command given.
-- `./tools/hostcheck.sh` still reports exactly 1 failure (`packerf.c`
-  `PackRow`, the known defect) and no new ones.
-- No file under `src/` is modified (`git status --short src/` empty).
+- `./tools/hostcheck.sh` reports 0 failures (PackRow fixed in
+  `compat/iff/packer.h`, hash:4eadde6c; was the known 1 failure).
+- `src/` diffs contain only flagged `#ifdef PORTABLE_HOST` blocks
+  (Hard rule 1); shared-file diffs only with recorded approval.
 
 ## Steps
 
@@ -52,7 +78,8 @@ Confirm the starting state.
     ./tools/hostcheck.sh
     git status --short
 
-Done: 1 failure (`packerf.c` `PackRow`), named in "Known defects".
+Done: 0 failures (PackRow defect fixed in place, hash:4eadde6c;
+historically 1 failure, named in "Known defects").
 Nothing else modified.
 
 ### 2. S3 display, window only
@@ -170,7 +197,8 @@ respect:
 - `BYTE`/`WORD` stay guarded in `exec/types.h` by `#ifndef OSAPI_H`.
   That is the other half of the `osapi.h` fix and does not change.
 
-Done: `./tools/hostcheck.sh` still 1 failure; `gcc -c` on every
+Done: `./tools/hostcheck.sh` reports 0 failures (was 1, PackRow);
+`gcc -c` on every
 `compat/portable/*.c` succeeds.
 
 Step 6 is done (commit 1573f0c). `amiga-stubs.h` includes
@@ -380,7 +408,7 @@ tool clicks). Read that file first in a new session.
 
 | Where | Defect |
 |---|---|
-| `compat/iff/packer.h:30` vs `src/packerf.c:47` | `PackRow` declared `int()`, defined `LONG`. The only one `hostcheck` still reports |
+| `compat/iff/packer.h:30` vs `src/packerf.c:47` | `PackRow` declared `int()`, defined `LONG`. FIXED in place (hash:4eadde6c); was the only one `hostcheck` reported |
 | `src/dpinit.c:98,315,341` | `IntuitionBase` is `long`, passed to `CloseLibrary` |
 | `src/dpinit.c:28-30` | empty-parameter redeclarations of `OpenWindow` `Intuition` `OpenScreen` |
 | `src/mousebut.c:11` | duplicate `extern volatile struct Custom custom;` |
@@ -389,8 +417,8 @@ tool clicks). Read that file first in a new session.
 
 Fixed since the table was written, kept here so the history is not lost:
 `src/palette.c:287` `&_TestFont` in a static initializer (commit
-c41b55d, the missing `0`). That is why `hostcheck` is at 1 failure and
-not 2.
+c41b55d, the missing `0`). That is why `hostcheck` was at 1 failure and
+not 2. PackRow then took it to 0 (hash:4eadde6c).
 
 ## v1 cuts (feature absent, file still compiles)
 
@@ -407,4 +435,6 @@ bitmap I/O menu.
     compat/fakeos/                    stub NDK headers (hostcheck)
     compat/portable/                  the port (mem, gfx done)
     tools/hostcheck.sh                the check
-    src/                              READ ONLY
+    src/                              generic logic READ ONLY
+                                      (flagged #ifdef seams only,
+                                      Hard rule 1)

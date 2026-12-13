@@ -27,7 +27,7 @@ extern LONG Packer(BYTE *, BYTE *, LONG, LONG);
 
 /* Given POINTERS TO POINTERS, packs one row, updating the source and
    destination pointers. */
-extern PackRow(BYTE **, BYTE **, LONG);
+extern LONG PackRow(BYTE **, BYTE **, LONG);
 	/* pSource, pDest, rowSize */
 
 /* Unpacks from format "cmpByteRun1".*/
