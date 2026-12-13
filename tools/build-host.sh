@@ -55,25 +55,8 @@ for f in src/*.c; do
     perl tools/byteswap-chip.pl "$f" > "build/gen/$b.c"
     srcfile="build/gen/$b.c"
   fi
-  # keyjunk.c defines ShiftKey/Ctrl as SHORT (16-bit); paintw.c and
-  # chproc.c declare them extern BOOL (int, 32-bit) on the Amiga
-  # where BOOL==SHORT-size. On this host BOOL is int, so the read
-  # spans ShiftKey+AltKey (0x10001) and !ShiftKey never fires once
-  # Alt was touched: Constrain() locks an axis forever (measured:
-  # axis_vertlock trace, shift=65536/65537). Patch the generated
-  # copy only; src/ untouched.
-  if grep -qE 'extern[[:space:]]+BOOL[[:space:]]+(ShiftKey|Ctrl)' src/*.c 2>/dev/null; then
-    case "$b" in
-      paintw|chproc)
-        sed -e 's/extern BOOL ShiftKey, Ctrl;/extern SHORT ShiftKey, Ctrl;/' \
-            -e 's/extern BOOL Ctrl;/extern SHORT Ctrl;/' \
-            "$srcfile" > "build/gen/$b.c"
-        grep -qE 'extern[[:space:]]+SHORT[[:space:]]+(ShiftKey|Ctrl)' "build/gen/$b.c" || {
-          echo "build-host: SHORT extern patch did not apply to $b" >&2; exit 1; }
-        srcfile="build/gen/$b.c"
-        ;;
-    esac
-  fi
+  # ShiftKey/Ctrl: exec/types.h BOOL is short under !OSAPI_H (site 3),
+  # so extern BOOL in paintw/chproc matches SHORT in keyjunk directly.
   gcc -c $BASE $INC $STUBS -include compat/fakeos/printf-stub.h \
       -o "$OBJ/src/$b.o" "$srcfile"
 done

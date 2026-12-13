@@ -23,7 +23,12 @@ typedef signed short   SHORT;   /* Lattice-ism used by prism.h */
 typedef void          *APTR;
 typedef LONG           BPTR;
 typedef LONG           IPTR;
-typedef int            BOOL;
+#ifndef OSAPI_H
+typedef short          BOOL;    /* Amiga BOOL is short-sized; host int
+                                   spanned ShiftKey+AltKey (site 3).
+                                   Portable builds keep Win32 int BOOL
+                                   via windows.h (OSAPI_H guard). */
+#endif
 
 #ifndef TRUE
 #define TRUE  1
