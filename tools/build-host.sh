@@ -42,23 +42,14 @@ rm -rf "$OBJ"
 mkdir -p "$OBJ/src" "$OBJ/portable"
 
 echo "build-host: src/*.c"
-# __chip SHORT/UWORD data blocks (icons, sprites, pen strip) hold
-# big-endian words consumed BYTEWISE (BltTemplate, plane pointers).
-# On this little-endian host the literals must be byte-swapped in a
-# generated copy or the images garble (measured: panel icons).
-# tools/byteswap-chip.pl does exactly the __chip blocks; src/ untouched.
-mkdir -p build/gen
+# __chip blocks carry LE-swapped literal branches in src/ under
+# __BYTE_ORDER__ guards (site 4); iff seams likewise (sites 5-7).
+# ShiftKey/Ctrl: exec/types.h BOOL is short under !OSAPI_H (site 3).
+# No generated src copies remain; compile src/*.c directly.
 for f in src/*.c; do
   b=$(basename "$f" .c)
-  srcfile="$f"
-  if grep -qE '__chip[[:space:]]+(short|SHORT|UWORD|USHORT)[[:space:]]' "$f"; then
-    perl tools/byteswap-chip.pl "$f" > "build/gen/$b.c"
-    srcfile="build/gen/$b.c"
-  fi
-  # ShiftKey/Ctrl: exec/types.h BOOL is short under !OSAPI_H (site 3),
-  # so extern BOOL in paintw/chproc matches SHORT in keyjunk directly.
   gcc -c $BASE $INC $STUBS -include compat/fakeos/printf-stub.h \
-      -o "$OBJ/src/$b.o" "$srcfile"
+      -o "$OBJ/src/$b.o" "$f"
 done
 
 echo "build-host: compat/portable/*.c (non-test)"

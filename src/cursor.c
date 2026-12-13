@@ -24,7 +24,11 @@ CursDesc cursDir[] = {
     };
 
     
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 static __chip SHORT nullSprite[2] = {0};
+#else
+static __chip SHORT nullSprite[2] = {0};
+#endif
 
 SHORT curCursor = DEFCURSOR; 	/* the actual cursor now showing */
 SHORT curPaintCursor = DEFCURSOR;  	/* the painting cursor */

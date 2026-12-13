@@ -4,3 +4,4 @@ x 2026-12-12 (C) 2026-12-12 argv ILBM load + colour present (KingTut.ilbm) hash:
 x 2026-12-12 (C) 2026-12-12 Site 1-2: fix packer.h PackRow decl + MakeID in place, delete build/s5 generation hash:4eadde6c +dpaint @task
 x 2026-12-12 (C) 2026-12-12 Site 5-7: iff ckSize/BMHD swaps as #ifdef PORTABLE_HOST in src, drop Perl iffr/iffw/dpiff patches hash:341cdea8 +dpaint @task
 x 2026-12-12 (C) 2026-12-12 Site 3: SHORT ShiftKey/Ctrl externs without sed - types.h check, else #ifdef hash:1aae7479 +dpaint @task
+x 2026-12-12 (D) 2026-12-12 Site 4: chip byteswap without Perl hash:fd3a0507 +dpaint @task

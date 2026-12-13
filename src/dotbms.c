@@ -1,6 +1,15 @@
 /* Bitmap name = dots1,  Amiga-BOB format.   */
 /* Width = 5, Height = 5 */ 
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+__chip short dots10[5] = { 
+  0x0080, 
+  0x0000, 
+  0x0008, 
+  0x0000, 
+  0x0040
+  }; 
+#else
 __chip short dots10[5] = { 
   0x8000, 
   0x0, 
@@ -8,12 +17,26 @@ __chip short dots10[5] = {
   0x0, 
   0x4000
   }; 
+#endif
 
 
 
 /* Bitmap name = dots2,  Amiga-BOB format.   */
 /* Width = 9, Height = 9 */ 
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+__chip short dots20[9] = { 
+  0x0008, 
+  0x0000, 
+  0x0000, 
+  0x8000, 
+  0x0088, 
+  0x0000, 
+  0x0000, 
+  0x0000, 
+  0x0004
+  }; 
+#else
 __chip short dots20[9] = { 
   0x800, 
   0x0, 
@@ -25,12 +48,30 @@ __chip short dots20[9] = {
   0x0, 
   0x400
   }; 
+#endif
 
 
 
 /* Bitmap name = dots3,  Amiga-BOB format.   */
 /* Width = 13, Height = 13 */ 
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+__chip short dots30[13] = { 
+  0x0004, 
+  0x0000, 
+  0x4000, 
+  0x0040, 
+  0x0802, 
+  0x0000, 
+  0x0000, 
+  0x0004, 
+  0x1080, 
+  0x0000, 
+  0x0000, 
+  0x0008, 
+  0x8000
+  }; 
+#else
 __chip short dots30[13] = { 
   0x400, 
   0x0, 
@@ -46,12 +87,34 @@ __chip short dots30[13] = {
   0x800, 
   0x80
   }; 
+#endif
 
 
 
 /* Bitmap name = dots4,  Amiga-BOB format.   */
 /* Width = 17, Height = 17 */ 
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+__chip short dots40[34] = { 
+  0x4000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0010,   0x0000, 
+  0x0400,   0x0000, 
+  0x0000,   0x0000, 
+  0x0001,   0x0000, 
+  0x0000,   0x0000, 
+  0x0080,   0x0000, 
+  0x0000,   0x0080, 
+  0x4000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0020,   0x0000, 
+  0x0800,   0x0000, 
+  0x0000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0001,   0x0000
+  }; 
+#else
 __chip short dots40[34] = { 
   0x40,   0x0, 
   0x0,   0x0, 
@@ -71,12 +134,38 @@ __chip short dots40[34] = {
   0x0,   0x0, 
   0x100,   0x0
   }; 
+#endif
 
 
 
 /* Bitmap name = dots5,  Amiga-BOB format.   */
 /* Width = 21, Height = 21 */ 
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+__chip short dots50[42] = { 
+  0x8000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0100,   0x0000, 
+  0x0020,   0x0000, 
+  0x0000,   0x0000, 
+  0x4000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0400,   0x0000, 
+  0x0000,   0x0008, 
+  0x0004,   0x0000, 
+  0x0000,   0x0000, 
+  0x0080,   0x0000, 
+  0x0000,   0x0000, 
+  0x8200,   0x0000, 
+  0x0000,   0x0010, 
+  0x0020,   0x0000, 
+  0x0000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0800,   0x0000, 
+  0x0001,   0x0000
+  }; 
+#else
 __chip short dots50[42] = { 
   0x80,   0x0, 
   0x0,   0x0, 
@@ -100,12 +189,42 @@ __chip short dots50[42] = {
   0x8,   0x0, 
   0x100,   0x0
   }; 
+#endif
 
 
 
 /* Bitmap name = dots6,  Amiga-BOB format.   */
 /* Width = 25, Height = 25 */ 
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+__chip short dots60[50] = { 
+  0x1000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0010,   0x0000, 
+  0x0000,   0x0008, 
+  0x8000,   0x0000, 
+  0x0400,   0x0000, 
+  0x0000,   0x0000, 
+  0x0000,   0x0020, 
+  0x0000,   0x0000, 
+  0x0080,   0x0000, 
+  0x8000,   0x0000, 
+  0x0000,   0x8000, 
+  0x0000,   0x0000, 
+  0x0108,   0x0000, 
+  0x0000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0000,   0x0000, 
+  0x1000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0008,   0x0008, 
+  0x0000,   0x0000, 
+  0x0000,   0x0000, 
+  0x0000,   0x0000, 
+  0x1000,   0x0000
+  }; 
+#else
 __chip short dots60[50] = { 
   0x10,   0x0, 
   0x0,   0x0, 
@@ -133,6 +252,7 @@ __chip short dots60[50] = {
   0x0,   0x0, 
   0x10,   0x0
   }; 
+#endif
 
 
 

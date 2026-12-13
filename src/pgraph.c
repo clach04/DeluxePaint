@@ -121,8 +121,16 @@ SetFPat(pattern) UWORD *pattern; { curFilPat = pattern; }
         
 /* ------------	 Current Pattern ------------------*/
 #define PATSIZE 3
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+__chip UWORD solidpat[1]={0xFFFF};
+#else
 __chip UWORD solidpat[1]={0xffff};
+#endif
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+__chip UWORD checkpat[8]={0xAAAA,0x5555,0xAAAA,0x5555,0xAAAA,0x5555,0xAAAA,0x5555};
+#else
 __chip UWORD checkpat[8]={0xaaaa,0x5555,0xaaaa,0x5555,0xaaaa,0x5555,0xaaaa,0x5555};
+#endif
 SetPattern(pattern) USHORT *pattern; {
     SetAfPt(curRP, pattern, (pattern==solidpat)? 0: PATSIZE);  
     }

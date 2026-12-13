@@ -4,6 +4,26 @@
 /*  									*/
 /*----------------------------------------------------------------------*/
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+__chip short up0[16] = { 
+  0x0000, 
+  0xFE7F, 
+  0x7E7E, 
+  0x3E7C, 
+  0x1E78, 
+  0x0E70, 
+  0x0660, 
+  0x0240, 
+  0x7E7E, 
+  0x7E7E, 
+  0x7E7E, 
+  0x7E7E, 
+  0x7E7E, 
+  0x7E7E, 
+  0xFE7F, 
+  0x0000
+  };   
+#else
 __chip short up0[16] = { 
   0x0, 
   0x7FFE, 
@@ -22,7 +42,28 @@ __chip short up0[16] = {
   0x7FFE, 
   0x0
   };   
+#endif
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+__chip short down0[16] = { 
+  0x0000, 
+  0xFE7F, 
+  0x7E7E, 
+  0x7E7E, 
+  0x7E7E, 
+  0x7E7E, 
+  0x7E7E, 
+  0x7E7E, 
+  0x0240, 
+  0x0660, 
+  0x0E70, 
+  0x1E78, 
+  0x3E7C, 
+  0x7E7E, 
+  0xFE7F, 
+  0x0000
+  }; 
+#else
 __chip short down0[16] = { 
   0x0, 
   0x7FFE, 
@@ -41,3 +82,4 @@ __chip short down0[16] = {
   0x7FFE, 
   0x0
   }; 
+#endif
