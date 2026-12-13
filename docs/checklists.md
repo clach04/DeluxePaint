@@ -39,6 +39,8 @@ Unit suites (built by `tools/build-host.sh --test`, run directly):
 - [x] `build/blitter_test.exe` — all 256 minterms, COPYA, BSH (PASS)
 - [x] `build/font_test.exe`, `build/pool_test.exe`,
       `build/dupfree_test.exe` (PASS)
+- [x] `build/input_test.exe` — port round-trip, Wait pump,
+      MouseBut (PASS; revived 2026-12-13, was unlinkable stale)
 
 Probe modes (`gcc -mwindows -O1 -o build/probe_click.exe
 @/tmp/build-host-objs.txt build/probe_click.c -lgdi32 -luser32`, then

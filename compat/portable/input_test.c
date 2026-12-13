@@ -7,11 +7,14 @@
  * display.c, so display.c is linked even though nothing opens a window.
  * The window-fed path is input_win_test.c.
  *
- * Build:
- *   gcc -Wall -Wextra -Icompat -Icompat/fakeos \
+ * Build (via tools/build-host.sh --test; MouseBut lives in
+ * src/mousebut.c and needs the stub force-includes):
+ *   gcc -O1 -DDOWB -DPORTABLE_HOST -m64 -Isrc -Icompat -Icompat/fakeos \
  *       compat/portable/input_test.c compat/portable/display.c \
  *       compat/portable/input.c compat/portable/gfx.c \
- *       compat/portable/mem.c -lgdi32 -luser32 -o build/input_test.exe
+ *       compat/portable/mem.c compat/portable/blitter.c \
+ *       compat/portable/font.c compat/portable/exec.c \
+ *       build/mousebut_test.o -lgdi32 -luser32 -o build/input_test.exe
  */
 #include "portable/osapi.h"
 #include <assert.h>

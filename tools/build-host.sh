@@ -100,6 +100,15 @@ if [ "$1" = "--test" ]; then
       compat/portable/gfx_test.c compat/portable/gfx.c \
       compat/portable/blitter.c compat/portable/mem.c \
       compat/portable/font.c -lgdi32 -luser32
-  echo "build-host: built blitter_test.exe pool_test.exe dupfree_test.exe font_test.exe gfx_test.exe"
+  gcc -c -O1 -DDOWB -DPORTABLE_HOST -m64 $TINC \
+      -include compat/fakeos/amiga-stubs.h -include compat/fakeos/__chip.h \
+      -include compat/fakeos/printf-stub.h \
+      -o build/mousebut_test.o src/mousebut.c
+  gcc -O1 -DDOWB -DPORTABLE_HOST -m64 $TINC -o build/input_test.exe \
+      compat/portable/input_test.c compat/portable/input.c \
+      compat/portable/mem.c compat/portable/display.c compat/portable/gfx.c \
+      compat/portable/blitter.c compat/portable/font.c compat/portable/exec.c \
+      build/mousebut_test.o -lgdi32 -luser32
+  echo "build-host: built blitter_test.exe pool_test.exe dupfree_test.exe font_test.exe gfx_test.exe input_test.exe"
 fi
 echo "build-host: OK"
