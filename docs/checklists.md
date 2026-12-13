@@ -73,6 +73,13 @@ ILBM round-trip (`build/rt_probe.c`, `DP_PROBE=RT`, checker
 `build/ilbmcheck.pl`): load KingTut copy -> Picture>Save ->
 reload -> re-save. PASS (pixels diff 0/64000, CMAP equal).
 
+Fill (`build/fill_probe.c`, `DP_PROBE=FILL`): outline rect ->
+panel button 4 (IM_fill) -> interior seed click. PASS 3/3
+standalone (interior 0->5151, exterior unchanged). Was segfault:
+`WrdAddr` cast heap ptr through 32-bit ULONG on Win64 (gdb heap
+<4GB masked it). Boundary-mode `Flood()` still stub - see
+hash:77340fa4 (no caller today).
+
 Intermittence watch (updated 2026-12-13): axis-lock root cause
 found and fixed (`f78e6a4` SHORT externs, now `typedef short
 BOOL` site 3). User reports X/Y lock not reproducible since;

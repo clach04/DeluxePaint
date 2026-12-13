@@ -79,8 +79,15 @@ local SHORT lastLeft(x,y) SHORT x,y; {
 #else /* fast and complicated */
 
 local UWORD *WrdAddr(x,y) SHORT x,y; {
+#ifdef PORTABLE_HOST
+    /* ULONG is 32-bit on Win64 host: casting Planes[0] through it
+     * truncates heap pointers >4GB (fill crash, measured). */
+    return((UWORD *)((UBYTE *)(tempRP.BitMap->Planes[0]) +
+	    y*tempRP.BitMap->BytesPerRow + ((x>>3)&0xfffe)));
+#else
     return((UWORD *)( ((ULONG)(tempRP.BitMap->Planes[0])) +
 	    (ULONG)(y*tempRP.BitMap->BytesPerRow) +((x>>3)&0xfffe)));
+#endif
     }
 
 /* Search for the first bit not matching 'pat'  to the right */
