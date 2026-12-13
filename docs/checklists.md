@@ -68,6 +68,9 @@ Probe modes (`gcc -mwindows -O1 -o build/probe_click.exe
 - [~] `SMOKE` — DRAW + FRECT in one launch (DRAW PASS;
       `pick_dark_pen` still reports "none worked" - palette
       swatch coords unmapped, see blind spots)
+- [x] `STRESS` — out-of-bounds drags, focus-loss mid-drag,
+      rapid tool switching, right-drag spam (PASS 2/2, region
+      983->1898, alive=1 hung=0; crash watch hash:4da81ccf)
 
 ILBM round-trip (`build/rt_probe.c`, `DP_PROBE=RT`, checker
 `build/ilbmcheck.pl`): load KingTut copy -> Picture>Save ->
