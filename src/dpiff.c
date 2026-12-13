@@ -117,6 +117,9 @@ IFFP MBMGetFoILBM(parent)  GroupContext *parent; {
 	case ID_BMHD: {
 	    ilbmFrame.foundBMHD = TRUE;
             iffp = GetBMHD(&formContext, &ilbmFrame.bmHdr);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+	    { BitMapHeader *_b = &ilbmFrame.bmHdr; _b->w = (_b->w << 8) | (_b->w >> 8); _b->h = (_b->h << 8) | (_b->h >> 8); _b->x = (_b->x << 8) | ((_b->x >> 8) & 0xff); _b->y = (_b->y << 8) | ((_b->y >> 8) & 0xff); _b->transparentColor = (_b->transparentColor << 8) | (_b->transparentColor >> 8); _b->pageWidth = (_b->pageWidth << 8) | ((_b->pageWidth >> 8) & 0xff); _b->pageHeight = (_b->pageHeight << 8) | ((_b->pageHeight >> 8) & 0xff); }
+#endif
 	    break; }
 	case ID_CMAP: {
 	    ilbmFrame.nColorRegs = 1 << MaxDepth;  /* we have room for this many */
@@ -217,6 +220,9 @@ IFFP MBMGetPrILBM(parent)  GroupContext *parent; {
             case ID_BMHD: {
               ilbmFrame->foundBMHD = TRUE;
               iffp = GetBMHD(&propContext, &ilbmFrame->bmHdr);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+              { BitMapHeader *_b = &ilbmFrame->bmHdr; _b->w = (_b->w << 8) | (_b->w >> 8); _b->h = (_b->h << 8) | (_b->h >> 8); _b->x = (_b->x << 8) | ((_b->x >> 8) & 0xff); _b->y = (_b->y << 8) | ((_b->y >> 8) & 0xff); _b->transparentColor = (_b->transparentColor << 8) | (_b->transparentColor >> 8); _b->pageWidth = (_b->pageWidth << 8) | ((_b->pageWidth >> 8) & 0xff); _b->pageHeight = (_b->pageHeight << 8) | ((_b->pageHeight >> 8) & 0xff); }
+#endif
               break; }
             case ID_CMAP: {
               ilbmFrame->nColorRegs = 1 << MaxDepth; /* room for this many */
@@ -311,7 +317,15 @@ BOOL PutMaskBM(file, maskBM, colorMap, buffer, bufsize)
     CkErr(OpenWIFF(file, &fileContext, szNotYetKnown) );
     CkErr(StartWGroup(&fileContext, FORM, szNotYetKnown, ID_ILBM, &formContext) );
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    /* BE BMHD on disk, host-order checks in PutBODY: swap in,
+     * write, swap back (perl-removal site 7). */
+    bmHdr.w = (bmHdr.w << 8) | (bmHdr.w >> 8); bmHdr.h = (bmHdr.h << 8) | (bmHdr.h >> 8); bmHdr.x = (bmHdr.x << 8) | ((bmHdr.x >> 8) & 0xff); bmHdr.y = (bmHdr.y << 8) | ((bmHdr.y >> 8) & 0xff); bmHdr.transparentColor = (bmHdr.transparentColor << 8) | (bmHdr.transparentColor >> 8); bmHdr.pageWidth = (bmHdr.pageWidth << 8) | ((bmHdr.pageWidth >> 8) & 0xff); bmHdr.pageHeight = (bmHdr.pageHeight << 8) | ((bmHdr.pageHeight >> 8) & 0xff);
     CkErr(PutCk(&formContext, ID_BMHD, sizeof(BitMapHeader), (BYTE *)&bmHdr));
+    bmHdr.w = (bmHdr.w << 8) | (bmHdr.w >> 8); bmHdr.h = (bmHdr.h << 8) | (bmHdr.h >> 8); bmHdr.x = (bmHdr.x << 8) | ((bmHdr.x >> 8) & 0xff); bmHdr.y = (bmHdr.y << 8) | ((bmHdr.y >> 8) & 0xff); bmHdr.transparentColor = (bmHdr.transparentColor << 8) | (bmHdr.transparentColor >> 8); bmHdr.pageWidth = (bmHdr.pageWidth << 8) | ((bmHdr.pageWidth >> 8) & 0xff); bmHdr.pageHeight = (bmHdr.pageHeight << 8) | ((bmHdr.pageHeight >> 8) & 0xff);
+#else
+    CkErr(PutCk(&formContext, ID_BMHD, sizeof(BitMapHeader), (BYTE *)&bmHdr));
+#endif
 
     if (colorMap!=NULL)
 	CkErr( PutCMAP(&formContext, colorMap, (UBYTE)maskBM->bitmap->Depth) );

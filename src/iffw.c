@@ -137,7 +137,13 @@ IFFP StartWGroup(parent, groupType, groupSize, subtype, new)
     register IFFP iffp;
 
     iffp = PutCkHdr(parent, groupType, groupSize);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    { ID _sub = subtype;
+      _sub = (ID)( ((_sub & 0xff) << 24) | ((_sub & 0xff00) << 8) | ((_sub >> 8) & 0xff00) | ((_sub >> 24) & 0xff) );
+      IfIffp( IFFWriteBytes(parent, (BYTE *)&_sub, sizeof(ID)) ); }
+#else
     IfIffp( IFFWriteBytes(parent, (BYTE *)&subtype, sizeof(ID)) );
+#endif
     IfIffp( OpenWGroup(parent, new) );
     return(iffp);
     }
@@ -244,8 +250,19 @@ IFFP PutCkHdr(context0, ckID, ckSize)
     context->ckHdr.ckID   = ckID;
     context->ckHdr.ckSize = ckSize;
     context->bytesSoFar   = 0;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    /* LE host, BE disk: write swapped header copy, keep the
+     * in-memory header in BE MakeID space (perl-removal site 6). */
+    { ChunkHeader _h = context->ckHdr;
+      LONG _sw = _h.ckSize;
+      _h.ckSize = (LONG)( ((_sw & 0xff) << 24) | ((_sw & 0xff00) << 8) | ((_sw >> 8) & 0xff00) | ((_sw >> 24) & 0xff) );
+      _sw = _h.ckID;
+      _h.ckID = (LONG)( ((_sw & 0xff) << 24) | ((_sw & 0xff00) << 8) | ((_sw >> 8) & 0xff00) | ((_sw >> 24) & 0xff) );
+      if (0 > GWrite(context->file, &_h, sizeof(ChunkHeader))) return(DOS_ERROR); }
+#else
     if (0 > GWrite(context->file, &context->ckHdr, sizeof(ChunkHeader)))
 	return(DOS_ERROR);
+#endif
     context->position += sizeof(ChunkHeader);
     return(IFF_OKAY);
     }
@@ -275,18 +292,32 @@ IFFP IFFWriteBytes(context0, data, nBytes)
 IFFP PutCkEnd(context0)  GroupContext *context0; {
     register GroupContext *context = context0;
     WORD zero = 0;	/* padding source */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    LONG _psw;	/* LE patch-back size (perl-removal site 6) */
+#endif
 
     if ( context->ckHdr.ckID == NULL_CHUNK )  /* not in a chunk */
 	return(CLIENT_ERROR);
 
     if ( context->ckHdr.ckSize == szNotYetKnown ) {
 	/* go back and set the chunk size to bytesSoFar */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+	_psw = context->bytesSoFar;
+	_psw = (LONG)( ((_psw & 0xff) << 24) | ((_psw & 0xff00) << 8) | ((_psw >> 8) & 0xff00) | ((_psw >> 24) & 0xff) );
+	if ( 0 > GSeek(context->file,
+		      -(context->bytesSoFar + sizeof(LONG)),
+		      OFFSET_CURRENT)  ||
+	     0 > GWrite(context->file, &_psw, sizeof(LONG))  ||
+	     0 > GSeek(context->file, context->bytesSoFar, OFFSET_CURRENT)  )
+	    return(DOS_ERROR);
+#else
 	if ( 0 > GSeek(context->file,
 		      -(context->bytesSoFar + sizeof(LONG)),
 		      OFFSET_CURRENT)  ||
 	     0 > GWrite(context->file, &context->bytesSoFar, sizeof(LONG))  ||
 	     0 > GSeek(context->file, context->bytesSoFar, OFFSET_CURRENT)  )
 	    return(DOS_ERROR);
+#endif
 	}
     else {  /* make sure the client wrote as many bytes as planned */
 	if ( context->ckHdr.ckSize != context->bytesSoFar )

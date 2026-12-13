@@ -121,6 +121,15 @@ ID GetChunkHdr(context0)   GroupContext *context0;  {
 	    case 0:  return(context->ckHdr.ckID = BAD_IFF);
 	    }
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+	/* LE host, BE disk: swap ID+size into host order so BE
+	 * MakeID constants compare equal (perl-removal site 5). */
+	{ LONG _id = context->ckHdr.ckID;
+	  context->ckHdr.ckID = (LONG)( ((_id & 0xff) << 24) | ((_id & 0xff00) << 8) | ((_id >> 8) & 0xff00) | ((_id >> 24) & 0xff) ); }
+	{ LONG _sw = context->ckHdr.ckSize;
+	  context->ckHdr.ckSize = (LONG)( ((_sw & 0xff) << 24) | ((_sw & 0xff00) << 8) | ((_sw >> 8) & 0xff00) | ((_sw >> 24) & 0xff) ); }
+#endif
+
 	/* Check: Top level chunk must be LIST or FORM or CAT. */
 	if (context->parent == NULL)
 	    switch(context->ckHdr.ckID) {
@@ -150,6 +159,10 @@ ID GetChunkHdr(context0)   GroupContext *context0;  {
 		iffp = IFFReadBytes(context,
 				    (BYTE *)&context->subtype,
 				    sizeof(ID));
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+		{ LONG _st = context->subtype;
+		  context->subtype = (LONG)( ((_st & 0xff) << 24) | ((_st & 0xff00) << 8) | ((_st >> 8) & 0xff00) | ((_st >> 24) & 0xff) ); }
+#endif
 		if (iffp != IFF_OKAY)
 		    context->ckHdr.ckID = iffp;
 		break; }
