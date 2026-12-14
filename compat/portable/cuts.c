@@ -24,6 +24,12 @@
  * amiga-stubs.h into every src/ file without windows.h. This file does
  * include portable/osapi.h, because it is a .c and not a header. */
 #include "portable/osapi.h"
+/* commdlg.h after osapi.h (WIN32_LEAN_AND_MEAN drops it): the file
+ * dialog seam below needs OPENFILENAMEA/GetOpenFileNameA. File-local
+ * include, same precedent as display.c's Win32 timer declarations:
+ * no portable header changes, hostcheck never sees windows.h. */
+#include <commdlg.h>
+#include <stdio.h>
 #include <assert.h>
 #include <string.h>
 #include <exec/types.h>
@@ -201,11 +207,195 @@ LONG AutoRequest(void *window, const void *body, const void *gadget,
  * first message read 12 as well - FN would ignore it and loop. */
 static struct Gadget gCancelGadgetFN;
 static struct Gadget gCancelGadgetSym;
+static struct Gadget gOkGadgetFN;
+
+/* File dialog seam (hash:68a4a54d). The FN requester
+ * (src/fnreq.c FN_Request) shows drawer+file StringInfos and waits in
+ * ReqListen for GADGETUP 11 (FN_GOTNAME) / 10 (FN_CANCEL). A real
+ * Intuition requester is a v1 cut, so instead: when the requester
+ * carries FN gadget id 11, put up the Win32 file dialog seeded from
+ * the StringInfo buffers, write the choice back into them, and post
+ * GOTNAME; on cancel post CANCEL exactly as the old stub did. The
+ * SYM requester (symreq.c, ids 10..14, no 11) keeps the auto-cancel:
+ * symmetry options have no Win32 equivalent yet.
+ *
+ * Buffer reality: picpath/picname are 31-byte Amiga buffers
+ * (src/prism.c:168). Basenames fit (30 chars); directories often do
+ * not. On a long absolute dir, store a cwd-relative path when that
+ * fits in 30 chars (the common case: dialog opened in cwd subtree),
+ * else store just "." and the combined name MakePicName builds will
+ * not resolve -- logged, never overflowed. src/ is unchanged; the
+ * Amiga build never runs this file. Dialog title comes from the
+ * requester's ReqText chain is overkill: FN proves Load vs Save via
+ * which DoPicFnReq verb the caller passed, not visible here, so the
+ * dialog uses a generic title; filter covers ILBM/PIC/pictures. */
+static struct StringInfo *FnStringInfo(struct Requester *rq, UWORD gid) {
+    struct Gadget *g;
+    if (rq == NULL) return NULL;
+    for (g = rq->ReqGadget; g != NULL; g = g->NextGadget)
+        if (g->GadgetID == gid) return (struct StringInfo *)g->SpecialInfo;
+    return NULL;
+}
+
+static int FnRequesterHas(struct Requester *rq, UWORD gid) {
+    struct Gadget *g;
+    if (rq == NULL) return 0;
+    for (g = rq->ReqGadget; g != NULL; g = g->NextGadget)
+        if (g->GadgetID == gid) return 1;
+    return 0;
+}
+
+/* Path separator translation at the dialog seam. The common dialog
+ * rejects a typed forward-slash path ("The file name is not valid",
+ * user report 2026-12-14) even though Win32 file APIs accept both.
+ * And src joins drawer+name with '/' (ConcatPath, prism.c:302),
+ * which those same APIs accept -- so: normalize the dialog result
+ * to backslashes for split/cwd math, and normalize the seed dir
+ * the same way. Stored drawer keeps whatever separators the
+ * relative path had; Open/Lock downstream take '/' fine. */
+static void FnWinPath(char *p) {
+    for (; p != NULL && *p; p++) if (*p == '/') *p = '\\';
+}
+
+/* Copy src into StringInfo buffer capped at MaxChars-1, NUL-terminated.
+ * Returns TRUE if src fit whole. Never writes past the buffer. */
+static BOOL FnCopyBuf(UBYTE *dst, WORD maxChars, const char *src) {
+    size_t n;
+    if (dst == NULL || maxChars < 1) return FALSE;
+    n = strlen(src);
+    if (n >= (size_t)maxChars) {
+        memcpy(dst, src, (size_t)maxChars - 1);
+        dst[maxChars - 1] = 0;
+        return FALSE;
+    }
+    memcpy(dst, src, n + 1);
+    return TRUE;
+}
+
+/* Dialog trace to a cwd file: stderr is invisible when the app is
+ * launched from Explorer (the normal case), and pick-failure reports
+ * ("dialog OK, nothing loads", hash:68a4a54d) need the actual
+ * seed/result/buffer values. Append-only, one line per event. */
+static void FnLog(const char *what, const char *a, const char *b) {
+    FILE *f = fopen("dialog.log", "a");
+    if (f == NULL) return;
+    fprintf(f, "%s a='%s' b='%s'\n", what,
+            a ? a : "(null)", b ? b : "(null)");
+    fclose(f);
+}
 
 LONG Request(void *requester, void *window) {
+    struct Requester *rq = (struct Requester *)requester;
     struct Window *w = (struct Window *)window;
     (void)requester;
     if (w == NULL || w->UserPort == NULL) return FALSE;
+    if (FnRequesterHas(rq, 11)) {   /* FN_GOTNAME: file requester */
+        struct StringInfo *drawer = FnStringInfo(rq, 13); /* FN_DRAWER */
+        struct StringInfo *file = FnStringInfo(rq, 12);   /* FN_FILE */
+        char dirbuf[MAX_PATH] = "";
+        char filebuf[MAX_PATH] = "";
+        char pathbuf[MAX_PATH] = "";
+        char titlebuf[64] = "Open / Save Picture";
+        OPENFILENAMEA ofn;
+        HWND hwnd = (HWND)PortableHwnd(w);
+        BOOL ok;
+        /* Seed: drawer may be "", ".", a short Amiga name or a
+         * relative path. Absolute seed dir if it exists; the file
+         * field gets the current name. Title stays generic:
+         * rq->ReqText points at fn_text[2] (a field label, "File:"),
+         * not the Load/Save verb node fn_text[0], which the
+         * Requester struct cannot reach (measured: dialog titled
+         * "File:"). */
+        (void)rq;
+        if (drawer != NULL && drawer->Buffer != NULL)
+            strncpy(dirbuf, (const char *)drawer->Buffer, sizeof(dirbuf) - 1);
+        if (file != NULL && file->Buffer != NULL)
+            strncpy(filebuf, (const char *)file->Buffer, sizeof(filebuf) - 1);
+        FnWinPath(dirbuf);
+        memset(&ofn, 0, sizeof(ofn));
+        ofn.lStructSize = sizeof(ofn);
+        ofn.hwndOwner = hwnd;
+        ofn.lpstrTitle = titlebuf;
+        ofn.lpstrFilter =
+            "ILBM pictures (*.ilbm;*.iff;*.pic)\0*.ilbm;*.iff;*.pic\0"
+            "All files (*.*)\0*.*\0";
+        ofn.nFilterIndex = 1;
+        /* lpstrInitialDir only when the seed names a real directory;
+         * "" (initial project state) means start in cwd. */
+        if (dirbuf[0] != 0 && GetFileAttributesA(dirbuf) & FILE_ATTRIBUTE_DIRECTORY)
+            ofn.lpstrInitialDir = dirbuf;
+        /* Open-vs-save verb is not in the requester (caller knows);
+         * OFN_FILEMUSTEXIST would block Save-As new names, so a plain
+         * open dialog serves both: Load picks existing, Save-As types
+         * a new name and confirms. Overwrite prompt is ours: src
+         * SaveCurPic already backs up to backup.pic. */
+        ofn.Flags = OFN_HIDEREADONLY | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        ofn.lpstrFile = pathbuf;
+        pathbuf[0] = 0;
+        if (filebuf[0] != 0) strncpy(pathbuf, filebuf, sizeof(pathbuf) - 1);
+        ofn.nMaxFile = sizeof(pathbuf);
+        FnLog("Request: FN dialog showing", dirbuf, filebuf);
+        ok = GetOpenFileNameA(&ofn);
+        if (!ok) {
+            char errbuf[32];
+            sprintf(errbuf, "err=%ld", (long)CommDlgExtendedError());
+            FnLog("Request: FN dialog cancel", errbuf, pathbuf);
+            fprintf(stderr, "Request: FN dialog cancel/err=%ld\n",
+                    (long)CommDlgExtendedError());
+            memset(&gCancelGadgetFN, 0, sizeof(gCancelGadgetFN));
+            gCancelGadgetFN.GadgetID = 10;   /* FN_CANCEL */
+            PortablePostEvent(w, GADGETUP, 0, 0, &gCancelGadgetFN,
+                              w->MouseX, w->MouseY);
+            return FALSE;
+        }
+        /* Split full path -> dir (cwd-relative if that fits) + name.
+         * Normalize separators first: typed paths may carry '/'. */
+        FnWinPath(pathbuf);
+        {
+            char *slash = strrchr(pathbuf, '\\');
+            const char *name = pathbuf;
+            char rel[MAX_PATH] = "";
+            if (slash != NULL) {
+                size_t dn = (size_t)(slash - pathbuf);
+                char cwd[MAX_PATH] = "";
+                name = slash + 1;
+                if (dn < sizeof(rel)) { memcpy(rel, pathbuf, dn); rel[dn] = 0; }
+                if (GetCurrentDirectoryA(sizeof(cwd), cwd) &&
+                    rel[0] != 0 && _strnicmp(rel, cwd, strlen(cwd)) == 0) {
+                    const char *rest = rel + strlen(cwd);
+                    while (*rest == '\\' || *rest == '/') rest++;
+                    if (*rest) strncpy(rel, rest, sizeof(rel) - 1);
+                    else strcpy(rel, ".");
+                }
+            }
+            if (file != NULL)
+                FnCopyBuf(file->Buffer, file->MaxChars, name);
+            if (drawer != NULL) {
+                if (!FnCopyBuf(drawer->Buffer, drawer->MaxChars, rel)) {
+                    /* Too long even relative: fall back to "." (the
+                     * combined path then will not resolve -- logged
+                     * rather than overflowed; see header comment). */
+                    fprintf(stderr,
+                        "Request: drawer too long for 31-byte buffer, "
+                        "using '.': %s\n", rel);
+                    FnCopyBuf(drawer->Buffer, drawer->MaxChars, ".");
+                }
+            }
+        }
+        FnLog("Request: FN dialog OK", pathbuf,
+              file != NULL && file->Buffer != NULL ?
+                  (const char *)file->Buffer : "(null)");
+        fprintf(stderr, "Request: FN dialog OK dir='%s' file='%s'\n",
+                drawer != NULL && drawer->Buffer != NULL ?
+                    (const char *)drawer->Buffer : "(null)",
+                file != NULL && file->Buffer != NULL ?
+                    (const char *)file->Buffer : "(null)");
+        memset(&gOkGadgetFN, 0, sizeof(gOkGadgetFN));
+        gOkGadgetFN.GadgetID = 11;   /* FN_GOTNAME */
+        PortablePostEvent(w, GADGETUP, 0, 0, &gOkGadgetFN,
+                          w->MouseX, w->MouseY);
+        return FALSE;
+    }
     memset(&gCancelGadgetFN, 0, sizeof(gCancelGadgetFN));
     gCancelGadgetFN.GadgetID = 10;   /* FN_CANCEL  (src/fnreq.c)  */
     PortablePostEvent(w, GADGETUP, 0, 0, &gCancelGadgetFN,

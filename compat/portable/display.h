@@ -171,7 +171,19 @@ struct Window {
 };
 
 /* Field order from the positional initializers in fnreq.c:128,
- * symreq.c:90 and makeicon.c:110. */
+ * symreq.c:90, makeicon.c:110 and the palette.c CGadInit macro.
+ * Every initializer has 15 slots: Next, edges/size, Flags,
+ * Activation, GadgetType, GadgetRender, SelectRender, GadgetText,
+ * MutualExclude, SpecialInfo, GadgetID, UserPointer. The previous
+ * layout omitted SelectRender, shifting GadgetText/MutualExclude/
+ * SpecialInfo one slot early: GadgetID (slot 14) still matched by
+ * luck, but SpecialInfo read the initializer's MutualExclude 0 and
+ * the StringInfo/PropInfo pointer landed in UserPointer --
+ * measured: FN chain dump id=12 si=NULL (dialog picked a file,
+ * nothing written back, blank load). palette.c:1078 also names
+ * SelectRender/UserData in dead comments. MutualExclude is a
+ * UWORD bitmask in the NDK (fontinit.c:144 assigns a mask);
+ * void* here only because initializers put 0/NULL there. */
 struct Gadget {
     struct Gadget *NextGadget;
     WORD LeftEdge, TopEdge, Width, Height;
@@ -179,12 +191,12 @@ struct Gadget {
     UWORD Activation;
     UWORD GadgetType;
     void *GadgetRender;
+    void *SelectRender;
     void *GadgetText;
     void *MutualExclude;
     void *SpecialInfo;
-    void *UserPointer;
     UWORD GadgetID;
-    UWORD IDCMP;
+    void *UserPointer;
 };
 
 /* palette.c:300 passes a pointer as the 6th element, so ImageData is a

@@ -9,3 +9,4 @@ x 2026-12-12 (C) 2026-12-12 Remove Perl/sed patching from build-host.sh, migrate
 x 2026-12-13 (B) 2026-11-29 S4 input: no pump thread, Wait pumps messages itself hash:45cc375c +deluxepaint @decision
 x 2026-12-13 (D) 2026-12-13 Boundary Flood() stub in cuts.c - implement or confirm dead hash:77340fa4 +dpaint @task
 x 2026-12-14 (A) 2026-12-13 Window cannot be moved (borderless, no caption/drag) hash:c884c593 +portable @task
+x 2026-12-14 (B) 2026-12-13 Menus: Load/Save As file requester not implemented (auto-cancel) hash:68a4a54d +portable @task

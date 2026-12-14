@@ -2,4 +2,4 @@
 (C) 2026-12-11 Intermittent single-axis drawing + horizontal line on relaunch hash:4ad4fc38 +dpaint @bug
 (C) 2026-12-13 Intermittent crash on real-mouse use (user report 2026-12-13, not reproduced) hash:4da81ccf +dpaint @bug
 (B) 2026-12-13 Tool panel corruption after fill (manual retest) hash:a5d1e0c4 +fill @bug
-(B) 2026-12-13 Menus: Load/Save As file requester not implemented (auto-cancel) hash:68a4a54d +portable @task
+(D) 2026-12-14 Original FN file requester dialogs (fnreq.c) instead of Win32 picker hash:e509928c +portable @task

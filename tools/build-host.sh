@@ -75,7 +75,7 @@ echo "$OBJ/lattice.o" >> /tmp/build-host-objs.txt
 echo "$OBJ/prism_src.o" >> /tmp/build-host-objs.txt
 
 echo "build-host: link build/dpaint.exe"
-gcc -mwindows -o build/dpaint.exe @/tmp/build-host-objs.txt -lgdi32 -luser32
+gcc -mwindows -o build/dpaint.exe @/tmp/build-host-objs.txt -lgdi32 -luser32 -lcomdlg32
 ls -l build/dpaint.exe
 
 if [ "$1" = "--test" ]; then

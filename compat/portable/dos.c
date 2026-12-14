@@ -315,7 +315,32 @@ BPTR Lock(const char *name, LONG mode) {
     char *copy;
     Start();
     if (name == NULL) { PortableErr(ERROR_OBJECT_NOT_FOUND); return 0; }
-    if (stat(name, &st) != 0) { PortableErr(LastErr()); return 0; }
+    /* AmigaDOS: empty name locks the current directory. fnreq.c
+     * relies on this: GetFileNames("") with the initial empty
+     * picpath must succeed or okDrawer stays NO and FN_Request
+     * returns FN_NoSuchDrawer even on GOTNAME (measured: dialog OK
+     * picked a file, nothing loaded/saved). "." is the host spelling
+     * of the same directory; stat(".") and the dir pattern built
+     * from it in MakePattern both work. */
+    if (name[0] == '\0') name = ".";
+    if (stat(name, &st) != 0) {
+        /* FN seed drawer: InitPicPath sets picpath="lo-res" (a bare
+         * Amiga drawer name that does not exist on host). src
+         * computes okDrawer from Lock(seed) BEFORE the dialog, so a
+         * failed seed lock makes even a confirmed pick return
+         * FN_NoSuchDrawer and nothing loads (measured: dialog OK
+         * with file written, screen blank). Fall back to cwd ONLY
+         * for bare drawer-like names (no separators, no drive colon,
+         * no dot -- filenames like "KingTut.ilbm" and real paths
+         * keep failing honestly; SaveCurPic's Lock(nm) backup probe
+         * is unaffected). */
+        const char *p;
+        int bare = 1;
+        for (p = name; *p; p++)
+            if (*p == '/' || *p == '\\' || *p == ':' || *p == '.') { bare = 0; break; }
+        if (!bare || stat(".", &st) != 0) { PortableErr(LastErr()); return 0; }
+        name = ".";
+    }
 
     for (i = 1; i < MAX_LOCKS; i++)
         if (!gLocks[i].used) break;
@@ -360,6 +385,17 @@ static void MakePattern(const struct LockRec *l, char *out, size_t outSize) {
     strcat(out, "\\*.*");
 }
 
+/* fnreq.c CmpStr copies each listed name into char a[40] with an
+ * unbounded strToLower: a >39-char name smashes src's stack
+ * (measured: segfault in strToLower listing cwd, whose 48-char
+ * Deluxe-Paint-...png overflowed; latent on Amiga where names fit).
+ * Portable guard: Examination enumeration skips overlong names.
+ * Only fnreq's listing consumes Examine/ExNext, and the live file
+ * dialog seam does not use this list, so nothing loadable is lost
+ * today; truncation would corrupt the name for later Open. */
+#define FN_MAX_NAME 39
+static BOOL FnNameTooLong(const char *n) { return strlen(n) > FN_MAX_NAME; }
+
 BOOL Examine(BPTR lock, struct FileInfoBlock *fib) {
     struct LockRec *l;
     char pattern[MAX_PATH];
@@ -378,6 +414,15 @@ BOOL Examine(BPTR lock, struct FileInfoBlock *fib) {
     if (gDirs[lock].hFind == INVALID_HANDLE_VALUE) {
         PortableErr(LastErr());
         return FALSE;
+    }
+    while (FnNameTooLong(fd.cFileName)) {
+        if (!FindNextFile(gDirs[lock].hFind, &fd)) {
+            FindClose(gDirs[lock].hFind);
+            gDirs[lock].hFind = INVALID_HANDLE_VALUE;
+            gDirs[lock].open = FALSE;
+            PortableErr(LastErr());
+            return FALSE;
+        }
     }
     gDirs[lock].open = TRUE;
     gDirs[lock].haveFirst = TRUE;
@@ -404,6 +449,12 @@ BOOL ExNext(BPTR lock, struct FileInfoBlock *fib) {
     if (!FindNextFile(gDirs[lock].hFind, &fd)) {
         PortableErr(LastErr());
         return FALSE;
+    }
+    while (FnNameTooLong(fd.cFileName)) {   /* see FnNameTooLong */
+        if (!FindNextFile(gDirs[lock].hFind, &fd)) {
+            PortableErr(LastErr());
+            return FALSE;
+        }
     }
     strncpy(gDirs[lock].path, fd.cFileName, sizeof(gDirs[lock].path) - 1);
     gDirs[lock].path[sizeof(gDirs[lock].path) - 1] = '\0';
