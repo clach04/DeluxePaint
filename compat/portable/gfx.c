@@ -147,7 +147,16 @@ void WritePixel(struct RastPort *rp, WORD x, WORD y) {
         UBYTE *dst;
         if (bm->Planes[p] == NULL) continue;
         dst = &bm->Planes[p][(ULONG)y * bm->BytesPerRow + (x >> 3)];
-        if ((rp->FgPen >> p) & 1) *dst |= bit;
+        if (rp->DrawMode == COMPLEMENT) {
+            /* XOR feedback (TempXOR/PInvertXHair via Move/Draw):
+             * toggle every plane bit. Draw() routes here, so
+             * ignoring COMPLEMENT made erase redraw pen-white
+             * instead of toggling off -- crosshairs accumulated
+             * full-screen (measured hash:96cc1ced). RectFill
+             * already flips; WritePixel must agree. */
+            *dst ^= bit;
+        }
+        else if ((rp->FgPen >> p) & 1) *dst |= bit;
         else *dst &= (UBYTE)~bit;
     }
     }
