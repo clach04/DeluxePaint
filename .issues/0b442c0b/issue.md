@@ -1,0 +1,1 @@
+User 2026-12-14 floated TIFF as alternative/complement to PNG. Evaluate: baseline TIFF uncompressed/strips similar effort to BMP; LZW compression is the TIFF norm (patent-free now) but more code than stored-DEFLATE PNG. Amiga suitability + viewer support to weigh. No commitment; filed so decision is recorded. BMP built-in ships first.
