@@ -94,9 +94,23 @@ local UWORD *WrdAddr(x,y) SHORT x,y; {
 local SHORT searchRight(x,y,pat) register SHORT x; SHORT y; register UWORD pat; {
     register UWORD *wp,wrd;
     wp = WrdAddr(x,y);
+#ifdef PORTABLE_HOST
+    /* Plane bytes are MSB-first (pixel 0 = 0x80 of byte 0: gfx.c), and
+     * the whole algorithm -- masks[], 0x8000-first scans -- assumes the
+     * big-endian word load the Amiga does for free. A native LE UWORD
+     * load byte-swaps each word (0x0fff -> 0xff0f), scrambling every
+     * interior boundary (measured: firstRight(0)=8, lastRight wrong;
+     * only fxmax-clamped runs looked right). Swap loads to BE view. */
+    { UWORD v = *wp++; wrd = (pat^((v>>8)|((v&0xff)<<8)))&masks[x&15]; }
+#else
     wrd = (pat^(*wp++))&masks[x&15]; /* turns all pat bits to 0's */
+#endif
     x = (x+16)&0xfff0;
+#ifdef PORTABLE_HOST
+    while ( (wrd == 0) && (x <= fxmax) ) { UWORD v = *wp++; wrd = pat^((v>>8)|((v&0xff)<<8)); x += 16; }
+#else
     while ( (wrd == 0) && (x <= fxmax) ) {wrd = pat^(*wp++); x += 16; }
+#endif
     x -= 16;
     if (wrd) while ( (wrd & 0x8000) == 0 ) { wrd <<= 1; x++; }
     else return((SHORT)(fxmax+1));
@@ -107,9 +121,18 @@ local SHORT searchRight(x,y,pat) register SHORT x; SHORT y; register UWORD pat; 
 local SHORT searchLeft(x,y,pat) register SHORT x; SHORT y; register UWORD pat; {
     register UWORD *wp,wrd;
     wp = WrdAddr(x,y);
+#ifdef PORTABLE_HOST
+    /* BE-view loads, as in searchRight (see there). */
+    { UWORD v = *wp--; wrd = (pat^((v>>8)|((v&0xff)<<8)))&(~masks[(x&15)+1]); }
+#else
     wrd = (pat^(*wp--))&(~masks[(x&15)+1]);
+#endif
     x = (x&0xfff0) - 1;
+#ifdef PORTABLE_HOST
+    while ( (wrd == 0) && (x >= fxmin) ) { UWORD v = *wp--; wrd = pat^((v>>8)|((v&0xff)<<8)); x -= 16; }
+#else
     while ( (wrd == 0) && (x >= fxmin) ) { wrd = pat^(*wp--); x -= 16; }
+#endif
     x += 16;
     if (wrd) while ( (wrd & 1) == 0 ) { wrd >>= 1; x--; }
     else return((SHORT)(fxmin-1));
@@ -137,6 +160,9 @@ void FillArea(sx,sy)
     SHORT y,xr,xl,yn,xml,xmr,xtl,xtr,dir;    
     struct BitMap tempBM,*curbm;
     Span dstack[STSIZE];
+#ifdef PORTABLE_HOST
+    LONG fillPops = 0;
+#endif
     
     intoCol = ReadPixel(curRP,sx,sy);
     if (intoCol==curRP->FgPen) return;
@@ -166,6 +192,13 @@ void FillArea(sx,sy)
     while (StackNotEmpty) {
 
 	if (CheckAbort()) {  UnDisplay(); break;}
+#ifdef PORTABLE_HOST
+	/* Outer span oscillation guard: identical spans requeue
+	 * forever when the fill escapes into barrier-free mask
+	 * (panel strip measured: 120k+ pops of (288..291,y=6)).
+	 * Legit fills pop <=~2k. Abort like Space (partial fill). */
+	if (++fillPops > 100000) { UnDisplay(); break; }
+#endif
 
 	popSpan(&dir,&xl,&xr,&y);
 	yn =  y + dir;
@@ -190,18 +223,19 @@ nothing then the lastRight need not be done at all */
 	xtl = xml = lastLeft(xml,yn);
 	for (;;) {
 	    xtr = lastRight(xtl,yn);
-	    pushSpan(dir,xtl,xtr,yn);
-	    fillStrip(xtl,yn,xtr);
-	    if (xtr==xmr) break;
 #ifdef PORTABLE_HOST
 	    /* xtr can overshoot xmr on complex masks (photo content):
 	     * == never fires then and xtl sticks at fxmax spinning
-	     * forever (measured: KingTut fill hang, 227k iters). 
+	     * forever, and filling the overshoot interval breaks
+	     * span geometry (outer loop oscillates). Clamp first.
 	     * TODO(Amiga): check whether original hardware path has
 	     * the same latent hang - overshoot may be unreachable
 	     * with true Amiga blitter mask semantics. */
-	    if (xtr>xmr) break;
+	    if (xtr>xmr) xtr = xmr;
 #endif
+	    pushSpan(dir,xtl,xtr,yn);
+	    fillStrip(xtl,yn,xtr);
+	    if (xtr==xmr) break;
 	    xtl = firstRight(xtr+1,yn);
 	    } 
 	xl -=2; xr +=2;

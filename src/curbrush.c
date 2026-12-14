@@ -82,7 +82,11 @@ RoundPen(r) SHORT r; {
 OneBitPen() {
     MakeBox(&curpenob.pict.box,0,0,1,1);
     NewSizeBitMap(&penBM,1,1,1);
-    *((SHORT *)penBM.Planes[0]) = 0x8000;
+    /* Byte store, not SHORT: plane bytes are MSB-first (pixel 0 =
+     * 0x80 of byte 0). A native SHORT store of 0x8000 on LE writes
+     * 00 80 (pixel 8) -- same bug class as fill.c word loads. */
+    ((UBYTE *)penBM.Planes[0])[0] = (UBYTE)0x80;
+    ((UBYTE *)penBM.Planes[0])[1] = (UBYTE)0x00;
     FixUpPen();
     }
 
