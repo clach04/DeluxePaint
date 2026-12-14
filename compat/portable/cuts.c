@@ -159,7 +159,15 @@ void RefreshGadgets(void *gadgets, void *window, void *requester) {
 }
 
 void ModifyIDCMP(void *window, LONG flags) {
-    (void)window; (void)flags;
+    /* Record the flags: PortablePostEvent (input.c) drops any class
+     * not in IDCMPFlags, and the requesters rely on ModifyIDCMP to
+     * subscribe to GADGETUP before Request() posts its cancel/event
+     * (fnreq.c:734 / symreq.c). As a no-op this dropped the stub
+     * cancels at post time, so ReqListen looped on its 40s timer
+     * forever and swallowed the next MENUPICK (Quit after Load,
+     * measured; MENUPICK id 0/1/2-class hangs share this cause). */
+    struct Window *w = (struct Window *)window;
+    if (w != NULL) w->IDCMPFlags = (UWORD)flags;
 }
 
 /* Requesters. AutoRequest and Request both mean "put up a requester and

@@ -393,6 +393,24 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SYSKEYDOWN:
     case WM_KEYUP:
     case WM_SYSKEYUP: {
+        /* Alt+key is Win32 menu/system territory, not a DPaint rawkey:
+         * Alt+P opens Picture (labels carry & mnemonics, BuildMenu),
+         * arrows/Enter navigate the open menu, Alt+Space/F4 are system
+         * commands. Swallowing SYSKEYDOWN here (old code: return 0 for
+         * everything) starved DefWindowProc of all of it, and the P
+         * still posted RAWKEY 'p' -> ShowPallet() (user report
+         * 2026-12-14: Alt+P, Up, Enter showed the palette dialog).
+         * Defer Alt-modified keys to DefWindowProc entirely; src/
+         * learns only the resulting WM_COMMAND/MENUPICK (and the
+         * F4/Space syscommands, handled below/above as before).
+         * Alt keydown itself (VK_MENU) must defer too, or the menu
+         * never arms. Plain keys keep the RAWKEY path. */
+        if ((wp == VK_MENU || wp == VK_LMENU || wp == VK_RMENU ||
+             (GetAsyncKeyState(VK_MENU) & 0x8000)) &&
+            wp != VK_F4) {
+            /* VK_F4 falls through: handled just below. */
+            return DefWindowProc(hwnd, msg, wp, lp);
+        }
         /* Alt+F4 must be handled here, not left to DefWindowProc.
          * DefWindowProc turns Alt+F4 into WM_CLOSE, but returning 0
          * from WM_SYSKEYDOWN swallows it first, so the default never
@@ -495,6 +513,31 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                               w->MouseX, w->MouseY);
         }
         return 0;
+    case WM_NCHITTEST: {
+        /* src/ asks for BORDERLESS (dpinit.c): the Amiga screen has no
+         * decorations, and WS_POPUP|WS_SYSMENU keeps that look plus a
+         * close box. But a captionless window has no drag handle at
+         * all (user report 2026-12-14, hash:c884c593): Windows only
+         * drags by a caption. Returning HTCAPTION for the client's
+         * top strip makes DefWindowProc's caption-drag take over
+         * there -- the classic borderless-drag trick -- while the
+         * rest of the client stays HTCLIENT, so picture/panel clicks
+         * are untouched.
+         *
+         * Band height = curMBarH (11 plane rows src/ reserves for its
+         * own menu strip, dpinit.c:386). That strip already carries
+         * DispPntMode text and no picture; the Win32 menu bar sits
+         * above the client area, so the band does not cover the
+         * dropdowns or the panel. Client == plane coords (see
+         * PresentWindow), so lp is screen coords: convert to client
+         * and test y. */
+        POINT pt;
+        pt.x = (int)(short)LOWORD(lp);
+        pt.y = (int)(short)HIWORD(lp);
+        if (w != NULL && ScreenToClient(hwnd, &pt) && pt.y >= 0 && pt.y < 11)
+            return HTCAPTION;
+        return DefWindowProc(hwnd, msg, wp, lp);
+        }
     case WM_DESTROY:
         /* Closing the last window is how src/ ends: CloseWindow in
          * src/dpinit.c:338 is followed by exit(). */
@@ -677,6 +720,21 @@ static HMENU BuildMenu(struct Menu *menu) {
                 text = "";
             assert(strlen(text) < sizeof(label));
             strcpy(label, text);
+            /* & mnemonic: first alphabetic char gets Alt+key access
+             * (Alt+P Picture, Alt+B Brush...). Without it Win32 menus
+             * are mouse-only. Item labels repeat initials (Save /
+             * Save As both S): Win32 cycles on repeated Alt+key
+             * presses, which is acceptable. Existing & in a label
+             * would be taken literally by Windows as the mnemonic;
+             * src labels contain none (menu.c it* texts). */
+            {
+                char *p = label;
+                while (*p && !((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z'))) p++;
+                if (*p) {
+                    memmove(p + 1, p, strlen(p) + 1);
+                    *p = '&';
+                }
+            }
             AppendMenuA(sub, MF_STRING,
                         (UINT_PTR)(((n << 5) | k) & 0xffff), label);
         }
@@ -684,6 +742,18 @@ static HMENU BuildMenu(struct Menu *menu) {
         if (name == NULL) name = "";
         assert(strlen(name) < sizeof(label));
         strcpy(label, name);
+        /* & mnemonic on top menus too (Alt+P/B/M/F...), same rule
+         * as items above. Note the Win32 menu bar is drawn by
+         * Windows above the client area; src's own strip text
+         * inside the client is unaffected. */
+        {
+            char *p = label;
+            while (*p && !((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z'))) p++;
+            if (*p) {
+                memmove(p + 1, p, strlen(p) + 1);
+                *p = '&';
+            }
+        }
         AppendMenuA(bar, MF_POPUP, (UINT_PTR)sub, label);
     }
     return bar;
