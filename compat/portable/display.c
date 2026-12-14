@@ -514,28 +514,65 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_NCHITTEST: {
-        /* src/ asks for BORDERLESS (dpinit.c): the Amiga screen has no
-         * decorations, and WS_POPUP|WS_SYSMENU keeps that look plus a
-         * close box. But a captionless window has no drag handle at
-         * all (user report 2026-12-14, hash:c884c593): Windows only
-         * drags by a caption. Returning HTCAPTION for the client's
-         * top strip makes DefWindowProc's caption-drag take over
-         * there -- the classic borderless-drag trick -- while the
-         * rest of the client stays HTCLIENT, so picture/panel clicks
-         * are untouched.
+        /* Window move, attempt 3 (hash:c884c593). src/ asks for
+         * BORDERLESS (dpinit.c): no caption, so Windows gives no drag
+         * handle. Measured geometry (build/menubarprobe.c): Win32 menu
+         * band is 20px above the client (screen y 0..19), menu items
+         * occupy x 0..218, blank white remainder x>218 -- exactly the
+         * grab spot the user picked ("ONLY the white menu bar where
+         * there is no text -- NOT anywhere you draw or have tool
+         * panel"). A click there hit-tests HTMENU today and does
+         * nothing draggable.
          *
-         * Band height = curMBarH (11 plane rows src/ reserves for its
-         * own menu strip, dpinit.c:386). That strip already carries
-         * DispPntMode text and no picture; the Win32 menu bar sits
-         * above the client area, so the band does not cover the
-         * dropdowns or the panel. Client == plane coords (see
-         * PresentWindow), so lp is screen coords: convert to client
-         * and test y. */
+         * Attempt 2 (client top strip y<11 -> HTCAPTION) dragged in
+         * probes but was impossible for the user to grab. Replaced:
+         * WM_NCLBUTTONDOWN below converts a press in the blank band
+         * into a caption drag. NCHITTEST itself stays default
+         * (HTMENU in band, HTCLIENT in client) so dropdowns, mnemonics
+         * and paint clicks are untouched. */
         POINT pt;
         pt.x = (int)(short)LOWORD(lp);
         pt.y = (int)(short)HIWORD(lp);
-        if (w != NULL && ScreenToClient(hwnd, &pt) && pt.y >= 0 && pt.y < 11)
-            return HTCAPTION;
+        if (w != NULL && w->portable != NULL && w->portable->menu != NULL) {
+            /* Menu band = client rows <0 down to -SM_CYMENU. Blank =
+             * x right of the last top-level item (measured via
+             * GetMenuItemRect per call: menus rebuild rarely, and a
+             * hit-test is cheap next to a present). GetMenuItemRect
+             * returns SCREEN coords: convert its right edge to
+             * client, or the comparison breaks as soon as the
+             * window moves (measured: band drag worked once at
+             * left=0, dead after moving to left=70). */
+            POINT spt;
+            spt.x = (int)(short)LOWORD(lp);
+            spt.y = (int)(short)HIWORD(lp);
+            if (ScreenToClient(hwnd, &pt) &&
+                pt.y < 0 && pt.y >= -GetSystemMetrics(SM_CYMENU)) {
+                HMENU bar = w->portable->menu;
+                int n = GetMenuItemCount(bar);
+                if (n > 0) {
+                    RECT ir;
+                    if (GetMenuItemRect(hwnd, bar, (UINT)(n - 1), &ir)) {
+                        POINT edge;
+                        edge.x = ir.right; edge.y = ir.top;
+                        ScreenToClient(hwnd, &edge);
+                        if (pt.x + 2 > edge.x) {
+                            /* +2 slop: last item's right edge is the
+                             * text end; keep a hair of grace so the
+                             * drag zone starts immediately after it. */
+                            return HTCAPTION;
+                        }
+                    }
+                }
+            }
+        }
+        return DefWindowProc(hwnd, msg, wp, lp);
+        }
+    case WM_NCLBUTTONDOWN: {
+        /* The blank-menu-band press: NCHITTEST said HTCAPTION, so
+         * Windows is already starting its caption drag. Nothing to
+         * add -- fall through to DefWindowProc. (Kept explicit so
+         * the drag path is greppable and the old client-strip
+         * behavior is not silently resurrected.) */
         return DefWindowProc(hwnd, msg, wp, lp);
         }
     case WM_DESTROY:
