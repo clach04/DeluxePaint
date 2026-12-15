@@ -49,11 +49,11 @@ Tests (unit harnesses built by the same script):
 |---|---|---|---|
 | IFF ILBM (`.ilbm`, `.iff`, `.pic`) | yes | yes | Native format. Exact screen size only (320x200 default). |
 | BMP (`.bmp`) | yes | yes | Built-in codec, no libraries. **Uncompressed** BI_RGB only: reads 1/4/8 bpp indexed and 24 bpp true-colour; writes 8 bpp indexed. >32 colours quantize. Exact screen size only. |
-| PNG | no | no | Filed future work (built-in stored-DEFLATE write + inflate read). |
+| PNG (`.png`) | partial | yes | Built-in codec, no libraries. Reads **indexed (colour type 3) only**, 1/2/4/8 bpp, non-interlaced; writes 8 bpp indexed with stored (uncompressed) DEFLATE blocks, so files are larger than compressed PNGs. Exact screen size only. Truecolour/grayscale/interlaced loads are filed follow-up work. |
 | TIFF | no | no | Filed future work (undecided vs PNG). |
 
 Load/Save/Save As go through the native Win32 file dialog;
-extension (`*.ilbm`, `*.iff`, `*.pic`, `*.bmp`) selects the codec.
+extension (`*.ilbm`, `*.iff`, `*.pic`, `*.bmp`, `*.png`) selects the codec.
 The internal image is Amiga bitplanes with at most 32 colours
 (RGB12), so any picture is limited to that palette whatever the
 source format.
@@ -64,8 +64,8 @@ source format.
   keyboard), tool selection.
 - Basic drawing tools (pen/line, rect, circle, fill, undo, clear),
   colour picking, magnify window.
-- Picture Load / Save / Save As for ILBM and BMP (round-trip
-  verified).
+- Picture Load / Save / Save As for ILBM, BMP and PNG (round-trip
+  verified for BMP/PNG).
 - Fill, crosshair feedback, window dragging.
 
 ## Known gaps

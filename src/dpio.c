@@ -10,10 +10,12 @@
 #include <dpiff.h>
 #include <fnreq.h>
 #ifdef PORTABLE_HOST
-/* BMP pictures (hash:aae6bfe8): built-in codec in the portable
- * layer, dispatched by extension in LoadPicNamed/SavePicNamed
- * below. The Amiga build never sees these calls. */
+/* BMP pictures (hash:aae6bfe8) and PNG pictures (hash:6725b3cc):
+ * built-in codecs in the portable layer, dispatched by extension
+ * in LoadPicNamed/SavePicNamed below. The Amiga build never sees
+ * these calls. */
 #include "portable/bmp.h"
+#include "portable/png.h"
 #endif
 
 extern struct Window *mainW;
@@ -108,6 +110,23 @@ LoadPicNamed(name) char *name; {
         UnZZZCursor();
         return(FAIL);
         }
+    if (PortablePngName(name)) {
+        BOOL badFit = NO;
+        ZZZCursor();
+        GetColors(colors); /* default values if fewer planes loaded */
+        if (PortablePngLoad(name, &hidbm, colors, nColors, &badFit)) {
+            KillCCyc();
+            GetColors(prevColors);
+            LoadRGB4(vport,colors,nColors);
+            UnZZZCursor();
+            return(SUCCESS);
+            }
+        if (badFit) InfoMessage(" Wrong format:", name);
+        else InfoMessage(" Couldn't load file",name);
+        ZapPicName();
+        UnZZZCursor();
+        return(FAIL);
+        }
 #endif
     file = Open(name, MODE_OLDFILE);
     if (file==0) { NoOpen(name); picname[0]=0; return(FAIL);}
@@ -146,6 +165,16 @@ BOOL SavePicNamed(name) char *name; {
 #ifdef PORTABLE_HOST
     if (PortableBmpName(name)) {
         res = PortableBmpSave(name, &hidbm, colors, nColors) ? SUCCESS : FAIL;
+        if (res) {
+            InfoMessage(" Couldn't save file",name);
+            ZapPicName();
+            }
+        else WriteProjectIcon(picpath,picname);
+        UnZZZCursor();
+        return(res);
+        }
+    if (PortablePngName(name)) {
+        res = PortablePngSave(name, &hidbm, colors, nColors) ? SUCCESS : FAIL;
         if (res) {
             InfoMessage(" Couldn't save file",name);
             ZapPicName();

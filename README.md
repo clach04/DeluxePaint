@@ -10,5 +10,5 @@ PRISM.C is where you can find `main()`
 
 A work-in-progress Windows (Win32/GDI) port lives alongside the
 original sources. See [README-WIN32.md](README-WIN32.md) for build
-instructions, supported file formats (ILBM + BMP), known gaps, and
+instructions, supported file formats (ILBM + BMP + PNG), known gaps, and
 where the remaining work is tracked (`todo.txt`).

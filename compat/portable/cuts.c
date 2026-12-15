@@ -317,7 +317,7 @@ LONG Request(void *requester, void *window) {
         ofn.hwndOwner = hwnd;
         ofn.lpstrTitle = titlebuf;
         ofn.lpstrFilter =
-            "Pictures (*.ilbm;*.iff;*.pic;*.bmp)\0*.ilbm;*.iff;*.pic;*.bmp\0"
+            "Pictures (*.ilbm;*.iff;*.pic;*.bmp;*.png)\0*.ilbm;*.iff;*.pic;*.bmp;*.png\0"
             "All files (*.*)\0*.*\0";
         ofn.nFilterIndex = 1;
         /* lpstrInitialDir only when the seed names a real directory;
