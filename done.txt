@@ -11,3 +11,4 @@ x 2026-12-13 (D) 2026-12-13 Boundary Flood() stub in cuts.c - implement or confi
 x 2026-12-14 (A) 2026-12-13 Window cannot be moved (borderless, no caption/drag) hash:c884c593 +portable @task
 x 2026-12-14 (B) 2026-12-13 Menus: Load/Save As file requester not implemented (auto-cancel) hash:68a4a54d +portable @task
 x 2026-12-14 (D) 2026-12-14 Built-in BMP load/save (.bmp) via PORTABLE_HOST seams in dpio hash:aae6bfe8 +portable @task
+x 2026-12-14 (B) 2026-12-14 Square/circle tools corrupt screen with full-screen crosshairs (F9 restores) hash:96cc1ced +dpaint @bug

@@ -4,6 +4,5 @@
 (B) 2026-12-13 Tool panel corruption after fill (manual retest) hash:a5d1e0c4 +fill @bug
 (D) 2026-12-14 Original FN file requester dialogs (fnreq.c) instead of Win32 picker hash:e509928c +portable @task
 (D) 2026-12-14 Prompt to save unsaved changes on Quit (portable feature, Amiga too) hash:9716351c +dpaint @task
-(B) 2026-12-14 Square/circle tools corrupt screen with full-screen crosshairs (F9 restores) hash:96cc1ced +dpaint @bug
 (D) 2026-12-14 Built-in uncompressed PNG via stored DEFLATE (next after BMP) hash:6725b3cc +portable @task
 (D) 2026-12-14 Consider TIFF support (evaluate vs PNG for Amiga portability) hash:0b442c0b +portable @task
