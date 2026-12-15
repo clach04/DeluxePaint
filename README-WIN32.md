@@ -1,5 +1,9 @@
 # DeluxePaint I — Win32/GDI port (work in progress)
 
+Source: <https://github.com/clach04/DeluxePaint>. Pre-built
+64-bit Windows binaries are published there (Releases) — no build
+needed to try it.
+
 A Windows port of the original 1986 DeluxePaint Amiga source
 (`src/`, Electronic Arts). The original program logic is unchanged:
 all platform work lives in `compat/portable/` (Win32 implementations
@@ -34,6 +38,11 @@ Tests (unit harnesses built by the same script):
 
 ## Running
 
+- **Press F9 right after starting**: it toggles the title strip off
+  (dismisses the startup splash/title) and forces a full repaint.
+  Press F9 again to bring the title strip back; it is also the fix
+  if the display ever looks corrupted. (Keys work only when the
+  pointer is not in the control panel or title strip.)
 - The window is borderless sort-of-like the Amiga screen. Drag it by the
   blank white area of the menu bar (right of the last menu text),
   or with Alt+Space then Move.
