@@ -4,6 +4,8 @@
  * per-pixel on the host; speed is not a v1 goal. */
 #include "portable/gfx.h"
 #include "portable/blitter.h"
+#include "portable/display.h"   /* struct Image for DrawImage
+                                   (hash:edfc454c); gfx.h stays light */
 
 /* font.h cannot be included here: it needs struct Message complete
  * (amiga-stubs.h), which this file deliberately does not pull in.
@@ -326,9 +328,63 @@ void Draw(struct RastPort *rp, WORD x, WORD y) {
     PortableMove(rp, x, y);
     }
 
+/* Intuition DrawImage (hash:edfc454c). ImageData is Depth planes of
+ * WORD rows (row = Width rounded up to 16 bits), MSB-first, planes
+ * back to back. PlaneOnOff==0: set bits take FgPen (all planes),
+ * clear bits transparent unless JAM2 (then BgPen) -- the prop-knob
+ * shape. PlaneOnOff!=0: picked source planes OR into the dest
+ * planes named by PlaneOnOff. Palette color chips have no
+ * ImageData and never reach here (RefreshGadgets fills pens). */
 void DrawImage(struct RastPort *rp, void *image, WORD x, WORD y) {
-    (void)rp; (void)image; (void)x; (void)y;
+    struct Image *im = (struct Image *)image;
+    struct BitMap *bm;
+    WORD rowBytes, i, j;
+    int p;
+    if (rp == NULL || im == NULL || im->ImageData == NULL ||
+        im->Width <= 0 || im->Height <= 0)
+        return;
+    bm = rp->BitMap;
+    if (bm == NULL || bm->Planes[0] == NULL) return;
+    rowBytes = (WORD)(((im->Width + 15) / 16) * 2);
+    for (j = 0; j < im->Height; j++) {
+        WORD py = (WORD)(y + j);
+        if (py < 0 || py >= bm->Rows) continue;
+        for (i = 0; i < im->Width; i++) {
+            WORD px = (WORD)(x + i);
+            UBYTE sbit = (UBYTE)(0x80u >> (i & 7));
+            UBYTE dbit = (UBYTE)(0x80u >> (px & 7));
+            ULONG byteOff = (px >> 3);
+            if (px < 0 || px >= bm->BytesPerRow * 8) continue;
+            if (im->PlaneOnOff == 0) {
+                ULONG off = (ULONG)j * rowBytes + (i >> 3);
+                int on = (im->ImageData[off] & sbit) != 0;
+                WORD pen;
+                if (on) pen = rp->FgPen;
+                else if (rp->DrawMode == JAM2) pen = rp->BgPen;
+                else continue;
+                for (p = 0; p < bm->Depth; p++) {
+                    UBYTE *dp = &bm->Planes[p][(ULONG)py * bm->BytesPerRow + byteOff];
+                    if (pen & (1 << p)) *dp |= dbit; else *dp &= (UBYTE)~dbit;
+                }
+            } else {
+                int any = 0;
+                for (p = 0; p < im->Depth && p < 8; p++) {
+                    ULONG off;
+                    if (!((im->PlanePick >> p) & 1)) continue;
+                    off = (ULONG)p * im->Height * rowBytes +
+                          (ULONG)j * rowBytes + (i >> 3);
+                    if (im->ImageData[off] & sbit) any = 1;
+                }
+                for (p = 0; p < bm->Depth && p < 8; p++) {
+                    UBYTE *dp;
+                    if (!((im->PlaneOnOff >> p) & 1)) continue;
+                    dp = &bm->Planes[p][(ULONG)py * bm->BytesPerRow + byteOff];
+                    if (any) *dp |= dbit; else *dp &= (UBYTE)~dbit;
+                }
+            }
+        }
     }
+}
 
 /* ---- blits ---- */
 

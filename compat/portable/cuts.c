@@ -24,6 +24,12 @@
  * amiga-stubs.h into every src/ file without windows.h. This file does
  * include portable/osapi.h, because it is a .c and not a header. */
 #include "portable/osapi.h"
+/* osapi.h renames Text -> AmigaText for windows.h's sake, but gfx.c
+ * defines plain Text and gfx.h (included below) would then declare
+ * AmigaText here: undefined reference (hash:edfc454c, RefreshGadgets
+ * gadget text). Nothing above this line in any header needs the
+ * rename, and no other TU is affected: undefine before gfx.h. */
+#undef Text
 /* commdlg.h after osapi.h (WIN32_LEAN_AND_MEAN drops it): the file
  * dialog seam below needs OPENFILENAMEA/GetOpenFileNameA. File-local
  * include, same precedent as display.c's Win32 timer declarations:
@@ -150,21 +156,101 @@ void LoadRGB4(void *vp, const WORD *colors, LONG count) {
 
 /* ---- 1. v1 cuts: Intuition ---- */
 
-/* Gadgets. Rendering stays src/'s (it draws gadget pixels itself;
- * RefreshGadgets below is still a no-op), but registration is real
- * since hash:edfc454c: the palette dialog's OK/Cancel/sliders/colors
- * are Intuition gadgets, and display.c hit-tests clicks against
- * this list to synthesize GADGETDOWN/GADGETUP. As a no-op the
- * dialog could never be clicked (measured). Returns the gadget,
- * as Amiga AddGadget does on success. */
+/* Gadgets. Registration is real since hash:edfc454c: the palette
+ * dialog's OK/Cancel/sliders/colors are Intuition gadgets, and
+ * display.c hit-tests clicks against this list to synthesize
+ * GADGETDOWN/GADGETUP. As a no-op the dialog could never be
+ * clicked (measured). Rendering is RefreshGadgets below; src/'s
+ * own direct draws (ticks, borders) complement it. Returns the
+ * gadget, as Amiga AddGadget does on success. */
 void *AddGadget(void *window, void *gadget, LONG position) {
     (void)position;   /* every src/ caller passes -1 (append) */
     PortableAddGadget(window, gadget);
     return gadget;
 }
 
+/* Intuition gadget rendering (hash:edfc454c). Was a no-op stub:
+ * gadget text labels (OK/CANCEL/...), color-chip fills and prop
+ * knobs never drew, leaving bordered empty boxes (user report).
+ * Renders each gadget from `gadgets` to list end, palette shapes:
+ *  - BOOLGADGET image: DrawImage at gadget+image offsets; an image
+ *    with no ImageData is the color-chip idiom (PlaneOnOff = pen
+ *    index) -> solid RectFill in that pen.
+ *  - BOOLGADGET text: GadgetText chain, centered in the box when
+ *    Width==0 (InitGText), pens from the IntuiText, JAM as given.
+ *  - PROPGADGET: knob image positioned by VertPot/HorizPot along
+ *    the track (pot 0 = top/left), pen 0 diamond on the track.
+ * Rp pens/mode are preserved across the call, as Intuition does. */
 void RefreshGadgets(void *gadgets, void *window, void *requester) {
-    (void)gadgets; (void)window; (void)requester;
+    struct Window *w = (struct Window *)window;
+    struct Gadget *g = (struct Gadget *)gadgets;
+    struct RastPort *rp;
+    WORD saveFg, saveBg;
+    UBYTE saveMode;
+    (void)requester;
+    if (w == NULL || g == NULL) return;
+    rp = (struct RastPort *)w->RPort;
+    if (rp == NULL || rp->BitMap == NULL) return;
+    saveFg = rp->FgPen; saveBg = rp->BgPen; saveMode = rp->DrawMode;
+    for (; g != NULL; g = g->NextGadget) {
+        if (g->GadgetType == PROPGADGET) {
+            struct Image *im = (struct Image *)g->GadgetRender;
+            struct PropInfo *pi = (struct PropInfo *)g->SpecialInfo;
+            WORD kw, kh, kx, ky;
+            if (im == NULL) continue;
+            kw = im->Width; kh = im->Height;
+            kx = (WORD)(g->LeftEdge + ((g->Width - kw) > 0 ? (g->Width - kw) / 2 : 0));
+            ky = (WORD)(g->TopEdge + ((g->Height - kh) > 0 ? (g->Height - kh) / 2 : 0));
+            if (pi != NULL && (pi->Flags & FREEVERT) && g->Height > kh)
+                ky = (WORD)(g->TopEdge +
+                     (WORD)(((LONG)pi->VertPot * (g->Height - kh)) / 0xffffL));
+            if (pi != NULL && (pi->Flags & FREEHORIZ) && g->Width > kw)
+                kx = (WORD)(g->LeftEdge +
+                     (WORD)(((LONG)pi->HorizPot * (g->Width - kw)) / 0xffffL));
+            SetAPen(rp, 0);
+            SetDrMd(rp, JAM1);
+            DrawImage(rp, im, kx, ky);
+        } else {
+            struct Image *im = (struct Image *)g->GadgetRender;
+            if (im != NULL) {
+                WORD ix = (WORD)(g->LeftEdge + im->LeftEdge);
+                WORD iy = (WORD)(g->TopEdge + im->TopEdge);
+                if (im->ImageData == NULL) {
+                    /* color chip: solid pen fill (see header) */
+                    SetAPen(rp, im->PlaneOnOff);
+                    SetDrMd(rp, JAM1);
+                    RectFill(rp, ix, iy,
+                             (WORD)(ix + im->Width - 1),
+                             (WORD)(iy + im->Height - 1));
+                } else {
+                    WORD saveFg2 = rp->FgPen;
+                    DrawImage(rp, im, ix, iy);
+                    SetAPen(rp, saveFg2);
+                }
+            }
+            if (g->GadgetText != NULL) {
+                struct IntuiText *t = (struct IntuiText *)g->GadgetText;
+                for (; t != NULL; t = t->NextText) {
+                    WORD len, tw, tx =
+                        (WORD)(g->LeftEdge + t->LeftEdge);
+                    WORD ty = (WORD)(g->TopEdge + t->TopEdge + 6);
+                    if (t->IText == NULL) continue;
+                    len = (WORD)strlen(t->IText);
+                    tw = TextLength(rp, t->IText, len);
+                    if (t->Width == 0 && g->Width > tw)
+                        tx = (WORD)(g->LeftEdge + (g->Width - tw) / 2 + t->LeftEdge);
+                    SetAPen(rp, t->FrontPen);
+                    SetBPen(rp, t->BackPen);
+                    SetDrMd(rp, t->DrawMode);
+                    Move(rp, tx, ty);
+                    Text(rp, t->IText, len);
+                }
+            }
+        }
+    }
+    SetAPen(rp, saveFg);
+    SetBPen(rp, saveBg);
+    SetDrMd(rp, saveMode);
 }
 
 void ModifyIDCMP(void *window, LONG flags) {

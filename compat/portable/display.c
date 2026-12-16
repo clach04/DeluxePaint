@@ -1215,7 +1215,19 @@ struct Window *OpenWindow(struct NewWindow *nw) {
             pw->zoom = 1;
         }
         wr.left = 0; wr.top = 0; wr.right = zx; wr.bottom = zy;
-        AdjustWindowRect(&wr, style, TRUE);
+        /* Menu-band reservation only for the window that will carry
+         * a Win32 menu (the main window, same size==screen predicate
+         * as zoom). AdjustWindowRect(TRUE) grows the outer rect by
+         * SM_CYMENU; with no menu ever set (palette dialog) the
+         * client stays 20px taller than the Amiga plane: a garbage
+         * band below the last plane row (measured: palette client
+         * 137x165 for a 137x145 plane, hash:edfc454c). */
+        {
+            BOOL wantMenu = (sps != NULL &&
+                             nw->Width == (int)sps->width &&
+                             nw->Height == (int)sps->height) ? TRUE : FALSE;
+            AdjustWindowRect(&wr, style, wantMenu);
+        }
         pw->hwnd = CreateWindowExA(0, gClass, title, style,
                                cx, cy,
                                wr.right - wr.left, wr.bottom - wr.top,
