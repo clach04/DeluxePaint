@@ -312,5 +312,8 @@ void  PortableQuit(void);
 WORD  PortableMenuPick(void);
 void  PortableInit(void *hInstance);
 void *PortableHwnd(struct Window *w);
+/* Register an Intuition gadget on a window for click synthesis
+ * (cuts.c AddGadget forwards here). */
+void PortableAddGadget(void *window, void *gadget);
 
 #endif

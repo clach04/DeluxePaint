@@ -150,13 +150,16 @@ void LoadRGB4(void *vp, const WORD *colors, LONG count) {
 
 /* ---- 1. v1 cuts: Intuition ---- */
 
-/* Gadgets. The requester and Workbench paths are cut, and the gadget
- * lists they build are never shown, so adding and refreshing them is
- * bookkeeping with no visible effect. AddGadget returns the gadget it was
- * given, which is what the Amiga does on success, so the callers that
- * chain gadgets keep a sane list. */
+/* Gadgets. Rendering stays src/'s (it draws gadget pixels itself;
+ * RefreshGadgets below is still a no-op), but registration is real
+ * since hash:edfc454c: the palette dialog's OK/Cancel/sliders/colors
+ * are Intuition gadgets, and display.c hit-tests clicks against
+ * this list to synthesize GADGETDOWN/GADGETUP. As a no-op the
+ * dialog could never be clicked (measured). Returns the gadget,
+ * as Amiga AddGadget does on success. */
 void *AddGadget(void *window, void *gadget, LONG position) {
-    (void)window; (void)position;
+    (void)position;   /* every src/ caller passes -1 (append) */
+    PortableAddGadget(window, gadget);
     return gadget;
 }
 

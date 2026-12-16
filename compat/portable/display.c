@@ -71,6 +71,8 @@ struct PortableWindow {
     UBYTE *dibBits;
     ULONG dibStride;
     WORD dibW, dibH;       /* scaled size in pixels */
+    struct Gadget *firstGadget;  /* Intuition gadgets, AddGadget order */
+    struct Gadget *downGadget;   /* gadget pressed on current down */
 };
 
 static HINSTANCE gInst;
@@ -439,6 +441,28 @@ void PortablePresentAll(void) {
     }
 }
 
+/* Intuition gadget activation, synthesized (hash:edfc454c). On the
+ * Amiga, Intuition hit-tests mouse events against the window's
+ * gadget list and posts GADGETDOWN (press, for GADGIMMEDIATE
+ * gadgets) and GADGETUP (release, for RELVERIFY/ENDGADGET) with
+ * IAddress = the gadget. The portable layer never did this:
+ * AddGadget was a no-op stub, so no gadget window (the Color
+ * Palette dialog) could ever be clicked -- OK/Cancel/sliders dead,
+ * dialog uncloseable (measured: paletteprobe OK-click and WM_CLOSE
+ * both leave it alive). PortablePostEvent still gates by IDCMPFlags,
+ * so windows that never subscribed (the main window) see nothing. */
+static struct Gadget *GadgetAt(struct Window *w, int x, int y) {
+    struct PortableWindow *pw = w->portable;
+    struct Gadget *g;
+    if (pw == NULL) return NULL;
+    for (g = pw->firstGadget; g != NULL; g = g->NextGadget) {
+        if (x >= g->LeftEdge && x < g->LeftEdge + g->Width &&
+            y >= g->TopEdge && y < g->TopEdge + g->Height)
+            return g;
+    }
+    return NULL;
+}
+
 static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     struct Window *w = (struct Window *)GetWindowLongPtr(hwnd, GWLP_USERDATA);
     switch (msg) {
@@ -506,6 +530,28 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (w != NULL) {
             PortableSetMouse(w, (WORD)x, (WORD)y);
+            /* Gadget synthesis (hash:edfc454c): left press/release
+             * over a registered gadget posts GADGETDOWN/GADGETUP
+             * with IAddress=gadget, Intuition-style. UP goes to the
+             * gadget that went down, even if released outside it.
+             * MOUSEBUTTONS still posts below for every subscriber. */
+            if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) {
+                struct PortableWindow *pw = w->portable;
+                if (msg == WM_LBUTTONDOWN) {
+                    struct Gadget *g = GadgetAt(w, x, y);
+                    if (pw != NULL) pw->downGadget = g;
+                    if (g != NULL && (g->Activation & GADGIMMEDIATE))
+                        PortablePostEvent(w, GADGETDOWN, 0, 0, g,
+                                          (WORD)x, (WORD)y);
+                } else {
+                    struct Gadget *g = pw ? pw->downGadget : NULL;
+                    if (pw != NULL) pw->downGadget = NULL;
+                    if (g != NULL &&
+                        (g->Activation & (RELVERIFY | ENDGADGET)))
+                        PortablePostEvent(w, GADGETUP, 0, 0, g,
+                                          (WORD)x, (WORD)y);
+                }
+            }
             PortablePostEvent(w, MOUSEBUTTONS, but, 0, NULL,
                               (WORD)x, (WORD)y);
             /* No InvalidateRect here any more: it dispatched
@@ -1082,7 +1128,12 @@ struct Window *OpenWindow(struct NewWindow *nw) {
          * no resize style, relaunch to change factor. */
         RECT wr;
         int zx = nw->Width, zy = nw->Height;
-        int cx = CW_USEDEFAULT, cy = CW_USEDEFAULT;
+        /* Honor the Amiga LeftEdge/TopEdge (hash:edfc454c): the
+         * palette dialog specifies PALETTE_X/Y and its moved-window
+         * detection compares against them. CW_USEDEFAULT cascaded
+         * it to (0,0) over the main window regardless. Zoomed main
+         * below overrides with the work-area origin. */
+        int cx = nw->LeftEdge, cy = nw->TopEdge;
         struct PortableScreen *sps = w->WScreen ? w->WScreen->portable : NULL;
         if (gZoom > 1 && sps != NULL &&
             nw->Width == (int)sps->width &&
@@ -1284,6 +1335,11 @@ void ClearPointer(struct Window *w) {
     (void)w;
 }
 
+/* Plain-name CloseWindow/MoveWindow/SizeWindow wrappers live in
+ * winclose.c: this TU includes windows.h, whose declarations of
+ * CloseWindow/MoveWindow conflict with the Amiga prototypes
+ * (measured). See that file's comment (hash:edfc454c). */
+
 /* ---- portable only ---- */
 
 void PortablePump(void) {
@@ -1334,6 +1390,27 @@ void PortableInit(void *hInstance) {
     gInst = (HINSTANCE)hInstance;
     ParseZoom();   /* fail fast here: no window exists yet */
     EnsureClass();
+}
+
+/* Intuition gadget registration breadth-first append (hash:edfc454c).
+ * Every src/ caller passes position -1 (palette.c only). Hit order
+ * is registration order; palette gadgets never overlap. Called from
+ * cuts.c AddGadget, which keeps the Amiga signature. */
+void PortableAddGadget(void *window, void *gadget) {
+    struct Window *w = (struct Window *)window;
+    struct Gadget *g = (struct Gadget *)gadget;
+    struct Gadget *tail;
+    assert(w != NULL && w->portable != NULL);
+    assert(g != NULL);
+    g->NextGadget = NULL;
+    if (w->portable->firstGadget == NULL) {
+        w->portable->firstGadget = g;
+        return;
+    }
+    for (tail = w->portable->firstGadget; tail->NextGadget != NULL;
+         tail = tail->NextGadget)
+        ;
+    tail->NextGadget = g;
 }
 
 void *PortableHwnd(struct Window *w) {

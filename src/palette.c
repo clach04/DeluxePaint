@@ -999,6 +999,18 @@ local EventHandler() {
     ReplyMsg(_message);
     testcode = TRUE;	/* closewindow test for neil ~~~~~~*/
 
+#ifdef PORTABLE_HOST
+    /* The host window's close box / Alt+F4 posts CLOSEWINDOW to this
+     * port (display.c). On the Amiga the palette window has no close
+     * box and this class never arrives; here it means "user wants out
+     * without picking OK", so run the CANCEL path (restore originals,
+     * exit). Without this the dialog is uncloseable from the host
+     * window chrome (measured, hash:edfc454c). _address is NULL for
+     * this class, hence the GadgetID override after its assignment
+     * below. */
+    if (_class == CLOSEWINDOW) _class = GADGETUP;
+#endif
+
     InCaseOfReentry();
     if (_class != GADGETDOWN  &&  _class != GADGETUP) {
 	if (_class == MOUSEBUTTONS  &&  _code == SELECTDOWN)
@@ -1007,7 +1019,15 @@ local EventHandler() {
 	    _Undo();
 	return(testcode);
 	}
+#ifdef PORTABLE_HOST
+    /* CLOSEWINDOW seam above: _address is NULL for that class, so
+     * assign CANCEL directly instead of dereferencing (measured:
+     * deref-first segfaulted on host close, exit 139). */
+    _gadgetid = (_address == NULL) ? CANCEL_GADGET
+                                   : ((struct Gadget *)_address)->GadgetID;
+#else
     _gadgetid = ((struct Gadget *)_address)->GadgetID;
+#endif
 
     if (inRange(_gadgetid, SLIDERGADGETS, LIM_SLIDERS)) {
 	syscolorfix(_gadgetid - (SLIDERGADGETS));
@@ -1244,6 +1264,13 @@ int PaletteTool(windowptr, paletteGlobals)
     newcolorwindow.LeftEdge = PALETTE_X;
     newcolorwindow.TopEdge = PALETTE_Y;
     newcolorwindow.Screen = _wp->WScreen;
+#ifdef PORTABLE_HOST
+    /* Host close box / Alt+F4 must reach EventHandler's CLOSEWINDOW
+     * seam: PortablePostEvent drops classes the window never
+     * subscribed to, and IDCMPFLAGS has no CLOSEWINDOW (the Amiga
+     * palette window has no close box to receive one). */
+    newcolorwindow.IDCMPFlags |= CLOSEWINDOW;
+#endif
 
     userwp = _wp;
     userrp = _rp;
