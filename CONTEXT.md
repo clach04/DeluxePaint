@@ -59,6 +59,12 @@ UI is a tree of panes.
 **VDC** - virtual device coordinates, 640x400. All drawing is mapped
 from VDC to screen pixels.
 
+**Zoom factor** - integer multiplier enlarging the whole presented
+window image; each native pixel becomes a solid block of that size.
+Zoom is display-only: it does not change the native resolution
+(`l/m/h` bitmap size) and adds no detail. Distinct from the
+magnify tool, which enlarges part of the picture inside DPaint.
+
 **DPHook** - the shared-bitmap hook that lets an external program draw
 into DPaint's screen. Version 1 in this drop.
 

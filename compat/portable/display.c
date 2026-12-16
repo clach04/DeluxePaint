@@ -63,6 +63,14 @@ struct PortableWindow {
     struct Window *next;   /* gOpenWindows list */
     ULONG planeHash;       /* FNV over plane 0 at last present */
     BOOL  hashValid;
+    int zoom;              /* integer presentation factor, 1..8;
+                              1 = no zoom. Display-only: the Amiga
+                              plane stays native size */
+    HBITMAP dib;           /* zoom-scaled DIB, NULL when zoom == 1
+                              (the screen DIB is presented as is) */
+    UBYTE *dibBits;
+    ULONG dibStride;
+    WORD dibW, dibH;       /* scaled size in pixels */
 };
 
 static HINSTANCE gInst;
@@ -76,6 +84,97 @@ static int   gWindows = 0;
  * iteration reaches the screen before the next event is handled).
  * Singly linked through PortableWindow.next. */
 static struct Window *gOpenWindows = NULL;
+
+/* ---- zoom factor (DP_ZOOM_FACTOR) ----
+ *
+ * POC: env-var only, read once here at PortableInit. Unset or "1"
+ * means no zoom; 2..8 enlarges the MAIN window (canvas, panel and
+ * title strip are one bitmap, so the whole client scales) by exact
+ * integer nearest-neighbor blocks. Anything else fails fast before
+ * any window exists: one stderr line plus a MessageBox, because the
+ * build is GUI-subsystem (-mwindows) and a double-click launch has
+ * no console to show stderr on. Deferred, filed as follow-ups:
+ * CLI flag, runtime toggle, auto-fit (hash:f23bc07b), palette
+ * dialog scaling (hash:4451d7d6), DPI-awareness manifest
+ * (hash:7a00749a), resizable window. Until the manifest lands the
+ * app is DPI-unaware: Windows stretches the finished window at
+ * 125%/150% scaling, making blocks uneven but never incorrect. */
+#define ZOOM_MAX 8
+static int gZoom = 1;          /* parsed factor, 1..ZOOM_MAX */
+static int gZoomParsed = 0;    /* parse once, at PortableInit */
+
+static void ZoomFail(const char *got, const char *why) {
+    char msg[512];
+    fprintf(stderr, "dpaint: DP_ZOOM_FACTOR=%s: %s\n", got, why);
+    fflush(stderr);
+    _snprintf(msg, sizeof msg,
+              "DP_ZOOM_FACTOR=%s is not usable.\n\n%s\n\n"
+              "Leave it unset, or set it to a whole number from 1 to %d.",
+              got, why, ZOOM_MAX);
+    msg[sizeof msg - 1] = 0;
+    MessageBoxA(NULL, msg, "DeluxePaint", MB_OK | MB_ICONERROR);
+}
+
+static void ParseZoom(void) {
+    const char *s;
+    long v;
+    char *end;
+    int i;
+    if (gZoomParsed) return;
+    gZoomParsed = 1;
+    s = getenv("DP_ZOOM_FACTOR");
+    if (s == NULL || strcmp(s, "1") == 0) { gZoom = 1; return; }
+    /* Plain decimal integer only: digits, whole string, value 2..8
+     * ("1" handled above). Empty, padded, signed, decimal or junk
+     * suffixes are all invalid by the same fail-fast rule. */
+    if (*s == 0) { ZoomFail(s, "empty value"); abort(); }
+    for (i = 0; s[i] != 0; i++)
+        if (s[i] < '0' || s[i] > '9') { ZoomFail(s, "not a plain decimal integer"); abort(); }
+    v = strtol(s, &end, 10);
+    assert(end != NULL && *end == 0 && "zoom parse: trailing junk");
+    if (v < 2 || v > ZOOM_MAX) {
+        static char why[96];
+        _snprintf(why, sizeof why, "value %ld is outside the supported range", v);
+        why[sizeof why - 1] = 0;
+        ZoomFail(s, why);
+        abort();
+    }
+    gZoom = (int)v;
+}
+
+/* Worst-case outer size: client native*zoom by native*zoom, plus the
+ * Win32 menu band. AdjustWindowRect on the scaled client is the exact
+ * outer rect OpenWindow creates, so the fit test matches creation. */
+static BOOL ZoomFitsWorkArea(int clientW, int clientH, RECT *work) {
+    RECT wr;
+    if (SystemParametersInfo(SPI_GETWORKAREA, 0, work, 0) == 0) {
+        fprintf(stderr, "dpaint: SPI_GETWORKAREA failed: %lu\n",
+                (unsigned long)GetLastError());
+        abort();
+    }
+    wr.left = 0; wr.top = 0; wr.right = clientW; wr.bottom = clientH;
+    AdjustWindowRect(&wr, (DWORD)(WS_POPUP | WS_SYSMENU), TRUE);
+    return (wr.right - wr.left) <= (work->right - work->left) &&
+           (wr.bottom - wr.top) <= (work->bottom - work->top);
+}
+
+static void ZoomRefuseOversize(int clientW, int clientH, const RECT *work) {
+    char msg[512];
+    fprintf(stderr,
+            "dpaint: zoomed window %dx%d does not fit the %ldx%ld work area; refusing to start\n",
+            clientW, clientH,
+            (long)(work->right - work->left), (long)(work->bottom - work->top));
+    fflush(stderr);
+    _snprintf(msg, sizeof msg,
+              "Zoomed window %dx%d does not fit the available "
+              "%ldx%ld area.\n\nLower DP_ZOOM_FACTOR and try again.",
+              clientW, clientH,
+              (long)(work->right - work->left),
+              (long)(work->bottom - work->top));
+    msg[sizeof msg - 1] = 0;
+    MessageBoxA(NULL, msg, "DeluxePaint", MB_OK | MB_ICONERROR);
+    abort();
+}
 
 /* Trace to stderr, off unless the harness or a build flag asks for it.
  * A modal dialog would be indistinguishable from the hang it is meant
@@ -236,27 +335,56 @@ static void PresentWindow(struct Window *w) {
         int depth = bm->Depth;
         WORD pal[32];
         int p, c;
+        /* Zoom target: a per-window scaled DIB when this window is
+         * zoomed, else the shared screen DIB at native size. The
+         * expansion below replicates each source pixel into a z-by-z
+         * block (integer nearest-neighbor, no blending). */
+        UBYTE *dbits;
+        ULONG dstride;
+        int z;
+        if (pw->dib != NULL) {
+            dbits = pw->dibBits; dstride = pw->dibStride; z = pw->zoom;
+        } else {
+            dbits = ps->bits; dstride = ps->stride; z = 1;
+        }
+        assert(z >= 1 && z <= ZOOM_MAX);
+        assert(ps->width > 0 && ps->height > 0);
         if (depth < 1) depth = 1;
         if (depth > 5) depth = 5;
         for (c = 0; c < 32; c++) pal[c] = PortablePaletteEntry(c);
         for (y = 0; y < ps->height; y++) {
             const UBYTE *rowbase[5];
-            UBYTE *dst;
+            UBYTE *dst, *blocktop;
+            int dy, k;
+            ULONG rowbytes = (ULONG)ps->width * (ULONG)z * 3UL;
             for (p = 0; p < depth; p++)
                 rowbase[p] = bm->Planes[p] ? bm->Planes[p] + (ULONG)y * bm->BytesPerRow : NULL;
-            dst = ps->bits + (ULONG)(ps->height - 1 - y) * ps->stride;
+            /* Bottom-up DIB: display row 0 (top) is the LAST memory
+             * row. Source row y (0 = top) owns display rows
+             * [y*z, y*z+z), i.e. memory rows [Hz-y*z-z, Hz-y*z-1].
+             * blocktop is its first memory row; the block's other
+             * rows lie at LOWER memory addresses (blocktop-dy*stride),
+             * because y=0's block ends at the DIB end. */
+            blocktop = dbits + (ULONG)((int)ps->height * z - 1 - (int)y * z) * dstride;
+            dst = blocktop;
             for (x = 0; x < ps->width; x++) {
                 int idx = 0;
                 UBYTE bit = (UBYTE)(0x80u >> (x & 7));
                 WORD col;
+                UBYTE b0, b1, b2;
                 for (p = 0; p < depth; p++)
                     if (rowbase[p] && (rowbase[p][x >> 3] & bit)) idx |= (1 << p);
                 col = pal[idx & 31];
-                dst[0] = (UBYTE)(((col & 15) * 255) / 15);
-                dst[1] = (UBYTE)((((col >> 4) & 15) * 255) / 15);
-                dst[2] = (UBYTE)((((col >> 8) & 15) * 255) / 15);
-                dst += 3;
+                b0 = (UBYTE)(((col & 15) * 255) / 15);
+                b1 = (UBYTE)((((col >> 4) & 15) * 255) / 15);
+                b2 = (UBYTE)((((col >> 8) & 15) * 255) / 15);
+                for (k = 0; k < z; k++) {
+                    dst[0] = b0; dst[1] = b1; dst[2] = b2;
+                    dst += 3;
+                }
             }
+            for (dy = 1; dy < z; dy++)
+                memcpy(blocktop - (ULONG)dy * dstride, blocktop, rowbytes);
         }
     }
 
@@ -264,7 +392,7 @@ static void PresentWindow(struct Window *w) {
     assert(dc != NULL);
     mem = CreateCompatibleDC(dc);
     assert(mem != NULL);
-    old = (HBITMAP)SelectObject(mem, ps->dib);
+    old = (HBITMAP)SelectObject(mem, pw->dib != NULL ? pw->dib : ps->dib);
     GetClientRect(pw->hwnd, &rc);
     /* Present at client (0,0): client == plane size. The old code
      * grew the window by menuH but defined menuH as SM_CYMENU (20)
@@ -350,9 +478,18 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_RBUTTONDOWN:
     case WM_LBUTTONUP:
     case WM_RBUTTONUP: {
+        /* Zoomed client coords divide back to native plane coords:
+         * each native pixel owns a z-by-z block, so integer division
+         * lands every click inside its own block. Zoom 1: identity,
+         * and the client still starts at the plane origin (no
+         * offset; see PresentWindow). */
         int x = (int)(short)LOWORD(lp);
-        /* Client == plane (see PresentWindow): no offset. */
         int y = (int)(short)HIWORD(lp);
+        if (w != NULL && w->portable != NULL && w->portable->zoom > 1) {
+            int z = w->portable->zoom;
+            if (x >= 0) x /= z;
+            if (y >= 0) y /= z;
+        }
         UWORD but;
         /* The four messages are two independent bits: down/up, and
          * left/right. Both branches used to post SELECTDOWN, so a
@@ -382,6 +519,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEMOVE: {
         int x = (int)(short)LOWORD(lp);
         int y = (int)(short)HIWORD(lp);
+        if (w != NULL && w->portable != NULL && w->portable->zoom > 1) {
+            int z = w->portable->zoom;
+            if (x >= 0) x /= z;
+            if (y >= 0) y /= z;
+        }
         if (w != NULL) {
             PortableSetMouse(w, (WORD)x, (WORD)y);
             PortablePostEvent(w, MOUSEMOVE, 0, 0, NULL, (WORD)x, (WORD)y);
@@ -928,12 +1070,60 @@ struct Window *OpenWindow(struct NewWindow *nw) {
          * directly shrank the client by the menu band (320x180 for a
          * 320x200 plane, measured): bottom 20 rows unreachable.
          * AdjustWindowRect gives the outer size for a client of
-         * exactly Width x Height, menu included. */
+         * exactly Width x Height, menu included.
+         *
+         * Zoom (DP_ZOOM_FACTOR, POC): only the window that IS the
+         * screen (native size == screen size, i.e. the main window)
+         * scales. The palette dialog and the 1x1 CloseWB dummy stay
+         * 1x; scaling them is filed follow-up work. A zoomed window
+         * that does not fit the primary work area refuses to start,
+         * and one that fits opens at the work-area top-left so the
+         * menu-band drag handle is always reachable. Fixed size:
+         * no resize style, relaunch to change factor. */
         RECT wr;
-        wr.left = 0; wr.top = 0; wr.right = w->Width; wr.bottom = w->Height;
+        int zx = nw->Width, zy = nw->Height;
+        int cx = CW_USEDEFAULT, cy = CW_USEDEFAULT;
+        struct PortableScreen *sps = w->WScreen ? w->WScreen->portable : NULL;
+        if (gZoom > 1 && sps != NULL &&
+            nw->Width == (int)sps->width &&
+            nw->Height == (int)sps->height) {
+            RECT work;
+            pw->zoom = gZoom;
+            pw->dibW = (WORD)(sps->width * gZoom);
+            pw->dibH = (WORD)(sps->height * gZoom);
+            zx = pw->dibW; zy = pw->dibH;
+            if (!ZoomFitsWorkArea(zx, zy, &work))
+                ZoomRefuseOversize(zx, zy, &work);
+            cx = work.left; cy = work.top;
+            {
+                /* Per-window scaled DIB, bottom-up like the screen
+                 * one; PresentWindow replicates pixels into it. */
+                BITMAPINFOHEADER bi;
+                HDC dc;
+                void *bits = NULL;
+                memset(&bi, 0, sizeof bi);
+                bi.biSize = sizeof bi;
+                bi.biWidth = pw->dibW;
+                bi.biHeight = pw->dibH;
+                bi.biPlanes = 1;
+                bi.biBitCount = 24;
+                bi.biCompression = BI_RGB;
+                dc = GetDC(NULL);
+                assert(dc != NULL);
+                pw->dib = CreateDIBSection(dc, (BITMAPINFO *)&bi,
+                                           DIB_RGB_COLORS, &bits, NULL, 0);
+                ReleaseDC(NULL, dc);
+                assert(pw->dib != NULL);
+                pw->dibBits = (UBYTE *)bits;
+                pw->dibStride = (ULONG)(((pw->dibW * 3) + 3) & ~3UL);
+            }
+        } else {
+            pw->zoom = 1;
+        }
+        wr.left = 0; wr.top = 0; wr.right = zx; wr.bottom = zy;
         AdjustWindowRect(&wr, style, TRUE);
         pw->hwnd = CreateWindowExA(0, gClass, title, style,
-                               CW_USEDEFAULT, CW_USEDEFAULT,
+                               cx, cy,
                                wr.right - wr.left, wr.bottom - wr.top,
                                NULL, NULL, gInst, NULL);
     }
@@ -1016,6 +1206,11 @@ void CloseWindow(struct Window *w) {
         if (pw->menu != NULL) {
             SetMenu(pw->hwnd, NULL);
             DestroyMenu(pw->menu);
+            }
+        if (pw->dib != NULL) {
+            DeleteObject(pw->dib);
+            pw->dib = NULL;
+            pw->dibBits = NULL;
             }
         if (pw->hwnd != NULL) {
             HWND hwnd = pw->hwnd;
@@ -1137,6 +1332,7 @@ WORD PortableMenuPick(void) {
 
 void PortableInit(void *hInstance) {
     gInst = (HINSTANCE)hInstance;
+    ParseZoom();   /* fail fast here: no window exists yet */
     EnsureClass();
 }
 

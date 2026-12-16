@@ -6,3 +6,7 @@
 (D) 2026-12-14 Prompt to save unsaved changes on Quit (portable feature, Amiga too) hash:9716351c +dpaint @task
 (D) 2026-12-14 Consider TIFF support (evaluate vs PNG for Amiga portability) hash:0b442c0b +portable @task
 (D) 2026-12-14 PNG read: grayscale/truecolor/alpha + Adam7 (evaluate built-in vs existing PNG lib) hash:e4a06d9f +portable @task
+(D) 2026-12-15 Zoom follow-ups after env-var POC: CLI flag, runtime toggle, auto-fit; canvas-only zoom needs native-res tool panel hash:f23bc07b +portable @task
+(D) 2026-12-15 Add DPI-awareness manifest (per-monitor-v2) so integer zoom blocks stay exact at 125%/150% scaling hash:7a00749a +portable @task
+(C) 2026-12-15 Scale Color Palette dialog window with DP_ZOOM_FACTOR after main-window zoom POC hash:4451d7d6 +portable @task
+(B) 2026-12-15 Zoom-mode click artifact: single-pixel click draws pixels left on same row; F9 toggle sometimes clears hash:826121c6 +portable @bug
