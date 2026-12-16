@@ -17,6 +17,8 @@
 #include "portable/display.h"
 #include "portable/input.h"
 #include "portable/exec.h"
+#include <amiga-stubs.h>   /* struct PropInfo, for slider pot updates
+                              (cuts.c precedent; host-only header) */
 
 /* Palette store (this file): 32 entries of 12-bit Amiga colour
  * (0x0RGB) that PresentWindow expands planes through. cuts.c
@@ -451,6 +453,38 @@ void PortablePresentAll(void) {
  * dialog uncloseable (measured: paletteprobe OK-click and WM_CLOSE
  * both leave it alive). PortablePostEvent still gates by IDCMPFlags,
  * so windows that never subscribed (the main window) see nothing. */
+/* Proportional-gadget potency from pointer position (hash:edfc454c).
+ * Intuition maintains PropInfo VertPot/HorizPot from mouse motion
+ * during a press; palette.c's getvalue() reads VertPot, so without
+ * this synthesis sliders never change value (measured: drag probe
+ * changed=0). Linear track mapping, clamped: top of a vertical
+ * track = pot 0 (palette FromVertPotXXXX inverts it to full value).
+ * Thumb-size (Body) accounting is skipped; the handler's own
+ * conversions define the visible value range. */
+static void PropPotUpdate(struct Gadget *g, int x, int y) {
+    struct PropInfo *pi;
+    int span, off;
+    if (g == NULL || g->SpecialInfo == NULL) return;
+    if (g->GadgetType != PROPGADGET) return;
+    pi = (struct PropInfo *)g->SpecialInfo;
+    if (pi->Flags & FREEVERT) {
+        span = g->Height - 1;
+        off = y - g->TopEdge;
+        if (span <= 0) return;
+        if (off < 0) off = 0;
+        if (off > span) off = span;
+        pi->VertPot = (UWORD)(((LONG)off * 0xffffL) / span);
+    }
+    if (pi->Flags & FREEHORIZ) {
+        span = g->Width - 1;
+        off = x - g->LeftEdge;
+        if (span <= 0) return;
+        if (off < 0) off = 0;
+        if (off > span) off = span;
+        pi->HorizPot = (UWORD)(((LONG)off * 0xffffL) / span);
+    }
+}
+
 static struct Gadget *GadgetAt(struct Window *w, int x, int y) {
     struct PortableWindow *pw = w->portable;
     struct Gadget *g;
@@ -540,12 +574,14 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (msg == WM_LBUTTONDOWN) {
                     struct Gadget *g = GadgetAt(w, x, y);
                     if (pw != NULL) pw->downGadget = g;
+                    PropPotUpdate(g, x, y);
                     if (g != NULL && (g->Activation & GADGIMMEDIATE))
                         PortablePostEvent(w, GADGETDOWN, 0, 0, g,
                                           (WORD)x, (WORD)y);
                 } else {
                     struct Gadget *g = pw ? pw->downGadget : NULL;
                     if (pw != NULL) pw->downGadget = NULL;
+                    PropPotUpdate(g, x, y);
                     if (g != NULL &&
                         (g->Activation & (RELVERIFY | ENDGADGET)))
                         PortablePostEvent(w, GADGETUP, 0, 0, g,
@@ -572,6 +608,13 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (w != NULL) {
             PortableSetMouse(w, (WORD)x, (WORD)y);
+            /* Slider tracking during a hold (hash:edfc454c): the
+             * palette handler spins in waiting_for_gadget_up()
+             * re-reading VertPot, so live pot updates here drive
+             * the value (thumb rendering stays Intuition's --
+             * RefreshGadgets is still a stub, documented gap). */
+            if (w->portable != NULL && w->portable->downGadget != NULL)
+                PropPotUpdate(w->portable->downGadget, x, y);
             PortablePostEvent(w, MOUSEMOVE, 0, 0, NULL, (WORD)x, (WORD)y);
             /* No InvalidateRect: see WM_LBUTTONDOWN above. */
         }
