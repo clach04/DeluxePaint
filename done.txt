@@ -13,3 +13,4 @@ x 2026-12-14 (B) 2026-12-13 Menus: Load/Save As file requester not implemented (
 x 2026-12-14 (D) 2026-12-14 Built-in BMP load/save (.bmp) via PORTABLE_HOST seams in dpio hash:aae6bfe8 +portable @task
 x 2026-12-14 (B) 2026-12-14 Square/circle tools corrupt screen with full-screen crosshairs (F9 restores) hash:96cc1ced +dpaint @bug
 x 2026-12-14 (D) 2026-12-14 Built-in uncompressed PNG via stored DEFLATE (next after BMP) hash:6725b3cc +portable @task
+x 2026-12-15 (B) 2026-12-15 Zoom-mode click artifact: single-pixel click draws pixels left on same row; F9 toggle sometimes clears hash:826121c6 +portable @bug
