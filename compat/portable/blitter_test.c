@@ -165,9 +165,15 @@ static void Model(const UBYTE *src, const UBYTE *cp, UBYTE *dst,
             UWORD bi = si;
             UWORD v = 0;
             if (bshift != 0) {
+                /* RIGHT by bshift: MSB-first words, source pixel 0 at
+                 * bit15 must land at dest bit 15-bshift (maskblit.c:
+                 * shift=(dx&15)-(sx&15), wrapping +16 with dlWrd-=2).
+                 * This model previously shifted left, copying the
+                 * implementation's assumption, so the sweep passed a
+                 * blitter that lost unaligned dabs (hash:826121c6). */
                 UWORD lo = (UWORD)((srow[i * 2 + 2] << 8) |
                                    srow[i * 2 + 3]);
-                bi = (UWORD)((bi << bshift) | (lo >> (16 - bshift)));
+                bi = (UWORD)((bi >> bshift) | (lo << (16 - bshift)));
             }
             for (k = 0; k < 16; k++) {
                 UWORD bit = (UWORD)(0x8000u >> k);
@@ -176,7 +182,9 @@ static void Model(const UBYTE *src, const UBYTE *cp, UBYTE *dst,
                 int abit = (si & bit) ? 1 : 0;
                 if (mt(con0, dbit, bbit, abit)) v |= bit;
             }
-            v &= m;
+            /* Masks gate the write: dest bits outside m survive
+             * (di is the destination word read above). */
+            v = (UWORD)((di & (UWORD)~m) | (v & m));
             drow[i * 2]     = (UBYTE)(v >> 8);
             drow[i * 2 + 1] = (UBYTE)(v & 0xffu);
         }
@@ -312,6 +320,96 @@ int main(void) {
             }
         }
         ck(fails == 0, "all 16 BSH values match the model");
+    }
+
+    /* Directed BSH regression (hash:826121c6), expectation derived
+     * from maskblit.c alone, not from the model's formula: one set
+     * source pixel (word0 bit15 = pixel 0) with BSH=4 must appear at
+     * dest word0 bit11 (pixel 4) under minterm B-only (0xcc). The old
+     * left shift computed (0x8000<<4)==0: the dab vanished. Also the
+     * wrapped shape: BSH=8 with the pixel in word1 bit15 (stream
+     * pixel 16) must land at word1 bit7 (stream pixel 24). */
+    {
+        int r;
+        con0 = (UWORD)(USEA | USEB | USEC | USED | 0xcc);
+        for (r = 0; r < ROWS; r++) {
+            UBYTE *s = src + r * WORDS * 2;
+            UBYTE *d = dst + r * WORDS * 2;
+            memset(s, 0x00, WORDS * 2);
+            memset(d, 0x00, WORDS * 2);
+            memset(before, 0x00, ROWS * WORDS * 2);
+        }
+        src[0] = 0x80;   /* stream pixel 0 */
+        Prime();
+        Run(src, dst, before, con0, (UWORD)(4 << 12), 0xffffu, 0xffffu);
+        ck(dst[0] == 0x08 && dst[1] == 0x00,
+           "BSH4: pixel0 lands at dest pixel4 (0x0800)");
+        memset(src, 0x00, ROWS * WORDS * 2);
+        memset(dst, 0x00, ROWS * WORDS * 2);
+        src[2] = 0x80;   /* stream pixel 16 (word1 bit15) */
+        Prime();
+        Run(src, dst, before, con0, (UWORD)(8 << 12), 0xffffu, 0xffffu);
+        ck(dst[2] == 0x00 && dst[3] == 0x80,
+           "BSH8: stream pixel16 lands at stream pixel24 (word1 0x0080)");
+    }
+
+    /* 1-word masks: fw AND lw both apply (hash:826121c6). Shape from
+     * maskblit.c pen feedback: words=1, fw=0xffff (LeftMask(0)),
+     * lw=0x8000 (RightMask(0)). Constant path: solid fill must write
+     * only 0x8000. Three-source cookie path (con0_def shape: USEA|
+     * USEC|USED|0xca, adata=0xffff... here B-only 0xcc with bdata):
+     * result masked to 0x8000, not the fw-only full word. */
+    {
+        int r;
+        for (r = 0; r < ROWS; r++) {
+            memset(src, 0x00, ROWS * WORDS * 2);
+            memset(dst, 0x00, ROWS * WORDS * 2);
+            memset(before, 0x00, ROWS * WORDS * 2);
+        }
+        /* constant path: no channels, bdata pen bit set via Run? Run
+         * zeroes bdata, so drive registers directly here. */
+        Prime();
+        regs->bltcon0 = (UWORD)(USEC | USED | 0xca);
+        regs->bltcon1 = 0;
+        regs->fwmask = 0xffffu; regs->lwmask = 0x8000u;
+        regs->bltptc = before; regs->bltptd = dst; regs->bltptb = src;
+        regs->bltpta = src; regs->bdata = 0xffffu; regs->adata = 0xffffu;
+        regs->bltmda = regs->bltmdb = regs->bltmdc = regs->bltmdd = 0;
+        regs->bltsize = (USHORT)((1 << 6) | 1);   /* 1 row, 1 word */
+        PortableBlitQueue();
+        ck(dst[0] == 0x80 && dst[1] == 0x00,
+           "1-word const: fw&lw = 0x8000 only");
+        /* three-source: USEB|USEC|USED|0xcc (B only), B word all-ones,
+         * same masks: result word must be masked to 0x8000. */
+        memset(dst, 0x00, ROWS * WORDS * 2);
+        memset(src, 0xff, ROWS * WORDS * 2);
+        Prime();
+        regs->bltcon0 = (UWORD)(USEB | USEC | USED | 0xcc);
+        regs->bltcon1 = 0;
+        regs->fwmask = 0xffffu; regs->lwmask = 0x8000u;
+        regs->bltptc = before; regs->bltptd = dst; regs->bltptb = src;
+        regs->bltpta = src; regs->bdata = 0; regs->adata = 0;
+        regs->bltmda = regs->bltmdb = regs->bltmdc = regs->bltmdd = 0;
+        regs->bltsize = (USHORT)((1 << 6) | 1);
+        PortableBlitQueue();
+        ck(dst[0] == 0x80 && dst[1] == 0x00,
+           "1-word B-only: fw&lw = 0x8000 only");
+        /* Dest preservation under masks: dest word 0x0ff0, const fill
+         * bdata=1, fw=0xffff lw=0x8000 (m=0x8000): only bit15 may
+         * change, result 0x8ff0. The old "write v" zeroed the rest. */
+        memset(dst, 0x00, ROWS * WORDS * 2);
+        dst[0] = 0x0f; dst[1] = 0xf0;
+        Prime();
+        regs->bltcon0 = (UWORD)(USEC | USED | 0xca);
+        regs->bltcon1 = 0;
+        regs->fwmask = 0xffffu; regs->lwmask = 0x8000u;
+        regs->bltptc = dst; regs->bltptd = dst; regs->bltptb = src;
+        regs->bltpta = src; regs->bdata = 0xffffu; regs->adata = 0xffffu;
+        regs->bltmda = regs->bltmdb = regs->bltmdc = regs->bltmdd = 0;
+        regs->bltsize = (USHORT)((1 << 6) | 1);
+        PortableBlitQueue();
+        ck(dst[0] == 0x8f && dst[1] == 0xf0,
+           "1-word const: masked-out dest bits preserved (0x8ff0)");
     }
 
     /* Disabled-channel cases, shaped like src/ callers. Enable bits gate

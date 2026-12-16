@@ -86,21 +86,25 @@
  *     last, 0xffff between, which is src/'s own masks[] table.
  *   - bltcon1 BSH: the barrel shift MaskBlit needs for a brush dab at an
  *     unaligned x (maskblit.c:153 writes `ash = shift << 12`, so BSH is
- *     the high nibble and the low nibble is always 0). B is shifted left
- *     by BSH and the low BSH bits come from the NEXT word of the same B
- *     row, which is what the hardware's barrel shifter does. The low
- *     BSH bits are taken from the next word and the word count is NOT
- *     widened, because src/ sizes the blit without the extra word
- *     (maskblit.c:139 bytWidth = MAX(sBytes,dBytes), :155 bltsize is
- *     bytWidth>>1). The next word is therefore read and not written:
- *     the destination is only ever `words` words wide, so nothing is
- *     painted past the row src/ asked for. The low BSH bits at the last
- *     word are therefore whatever the source plane holds there, which is
- *     what the hardware would have shifted in. The read cannot start
- *     before the plane: the only MaskBlit call with soffset == 0 has
- *     sx == dx, hence shift == 0 and BSH == 0 (maskblit.c:107, :137), so
- *     an unaligned blit always has at least one word of source before
- *     it.
+ *     the high nibble and the low nibble is always 0). Words are
+ *     MSB-first and shift = (dx&15)-(sx&15) (+16 with dlWrd-=2 when
+ *     negative), so B is shifted RIGHT by BSH -- source pixel 0 at bit15
+ *     lands at dest bit 15-BSH -- and the low BSH bits come from the
+ *     NEXT word of the same B row. (An earlier version shifted left on
+ *     the strength of the HRM's "left" wording: 0x8000<<4 truncates to
+ *     0, so unaligned dabs vanished and XOR feedback toggled at the
+ *     word base instead -- hash:826121c6. maskblit.c's setup is the
+ *     unambiguous derivation.) The word count is NOT widened, because
+ *     src/ sizes the blit without the extra word (maskblit.c:139
+ *     bytWidth = MAX(sBytes,dBytes), :155 bltsize is bytWidth>>1). The
+ *     next word is therefore read and not written: the destination is
+ *     only ever `words` words wide, so nothing is painted past the row
+ *     src/ asked for. The low BSH bits at the last word are therefore
+ *     whatever the source plane holds there, which is what the hardware
+ *     would have shifted in. The read cannot start before the plane:
+ *     the only MaskBlit call with soffset == 0 has sx == dx, hence
+ *     shift == 0 and BSH == 0 (maskblit.c:107, :137), so an unaligned
+ *     blit always has at least one word of source before it.
  *   - the row deltas bltmda/b/c/d are BYTE modulo counts added AFTER
  *     each row`s words, as src/ writes them (BytesPerRow - bytes,
  *     blitops.c:89, maskblit.c:141-144; 0 for full-width blits). Row
@@ -291,8 +295,14 @@ static void BlitRun(void) {
         for (r = 0; r < (WORD)rows; r++) {
             UBYTE *row = gRegs.bltptd + (LONG)r * ((LONG)words * 2 + mdd);
             for (i = 0; i < (WORD)words; i++) {
-                UWORD m = (i == 0) ? fw : ((i == (WORD)words - 1) ? lw : 0xffffu);
-                UWORD v = (b & 1u) ? m : 0u;
+                UWORD m = 0xffffu;   /* fw&lw both apply at words==1 */
+                UWORD old, v;
+                if (i == 0) m &= fw;
+                if (i == (WORD)words - 1) m &= lw;
+                /* Masks gate the WRITE: dest bits outside m survive.
+                 * Writing v alone zeroed them (hash:826121c6). */
+                old = (UWORD)((row[i * 2] << 8) | row[i * 2 + 1]);
+                v = (UWORD)((old & (UWORD)~m) | ((b & 1u) ? m : 0u));
                 row[i * 2]     = (UBYTE)(v >> 8);
                 row[i * 2 + 1] = (UBYTE)(v & 0xffu);
             }
@@ -319,7 +329,14 @@ static void BlitRun(void) {
         UBYTE *brow = useB ? (gRegs.bltptb + (LONG)r * ((LONG)words * 2 + mdb)) : NULL;
         UBYTE *crow = useC ? (gRegs.bltptc + (LONG)r * ((LONG)words * 2 + mdc)) : drow;
         for (i = 0; i < (WORD)words; i++) {
-            UWORD m = (i == 0) ? fw : ((i == (WORD)words - 1) ? lw : 0xffffu);
+            /* First AND last word masks both apply: a 1-word blit is
+             * i==0 and i==words-1 at once, and maskblit.c sets fw/lw
+             * as a pair (LeftMask(sx)/RightMask(srx)) expecting the
+             * intersection. Picking fw alone wrote full words past
+             * the dab edge (hash:826121c6, 1-word pen feedback). */
+            UWORD m = 0xffffu;
+            if (i == 0) m &= fw;
+            if (i == (WORD)words - 1) m &= lw;
             UWORD ai = 0, bi = 0, ci, di, v = 0;
             int k;
             if (m == 0) continue;
@@ -334,10 +351,12 @@ static void BlitRun(void) {
             if (brow) {
                 bi = (UWORD)((brow[i * 2] << 8) | brow[i * 2 + 1]);
                 if (bsh != 0) {
-                    /* The barrel shifter. B is shifted left by BSH and
+                    /* The barrel shifter. B is shifted RIGHT by BSH
+                     * (MSB-first: bit15 -> bit 15-BSH, where dx sits
+                     * BSH pixels right of sx in the word frame) and
                      * the low BSH bits come from the next word of the
-                     * same B row, which is the hardware's 16-bit
-                     * shifter with the next word preloaded.
+                     * same B row, the hardware's 16-bit shifter with
+                     * the next word preloaded.
                      *
                      * src/ sizes the blit WITHOUT the extra word
                      * (maskblit.c:139 bytWidth = MAX(sBytes,dBytes),
@@ -351,7 +370,17 @@ static void BlitRun(void) {
                      * what the hardware would have shifted in. */
                     UWORD lo = (UWORD)((brow[i * 2 + 2] << 8) |
                                        brow[i * 2 + 3]);
-                    bi = (UWORD)((bi << bsh) | (lo >> (16 - bsh)));
+                    /* Right by BSH (MSB-first words): source pixel 0
+                     * sits at bi bit15 and must land at dest bit
+                     * 15-BSH when dx is BSH pixels right of sx within
+                     * the word frame (maskblit.c: shift=(dx&15)-(sx&15),
+                     * +16 and dlWrd-=2 when negative). Low bits fill
+                     * from the next word's top. Measured wrong the
+                     * other way: a 1px XOR pen dab at dx=100 (BSH=4)
+                     * vanished (0x8000<<4 truncates to 0) and the
+                     * fwmask edge left its toggle at word-base x=96
+                     * -- hash:826121c6. */
+                    bi = (UWORD)((bi >> bsh) | (bsh ? (lo << (16 - bsh)) : 0u));
                 }
             } else {
                 /* USEB off: B input is the bdata register (pen bit in
@@ -368,7 +397,11 @@ static void BlitRun(void) {
                 UBYTE cbit = (ci & bit) ? 1u : 0u;
                 if (Minterm(con0, cbit, bbit, abit)) v |= bit;
             }
-            v &= m;
+            /* Masks gate the write only: dest bits outside m are
+             * preserved, as the hardware leaves them. v alone here
+             * zeroed every masked-out dest bit in edge words
+             * (hash:826121c6: dab-edge words lost their pixels). */
+            v = (UWORD)((di & (UWORD)~m) | (v & m));
             drow[i * 2]     = (UBYTE)(v >> 8);
             drow[i * 2 + 1] = (UBYTE)(v & 0xffu);
         }
