@@ -412,6 +412,32 @@ int main(void) {
            "1-word const: masked-out dest bits preserved (0x8ff0)");
     }
 
+    /* Option C directed (hash:826121c6): MaskBlit DEF-branch register
+     * shape for a 1px pen dab at dx=100 (sx=0): ash=4 OR'd into
+     * bltcon0 bits12-15, bltcon1=0, A=mask word 0x8000 (tmpmsk),
+     * B-def bdata=0xffff, cookie 0xca, fw=LeftMask(0)=0xffff,
+     * lw=RightMask(0)=0x8000, dest=0. Expectation from the dab's
+     * intent: the dab lands at dest pixel 100 (word bit11, 0x0800)
+     * and nowhere else. Before C it landed at bit15 (pixel96). */
+    {
+        memset(src, 0x00, ROWS * WORDS * 2);
+        memset(dst, 0x00, ROWS * WORDS * 2);
+        memset(before, 0x00, ROWS * WORDS * 2);
+        src[0] = 0x80;   /* A mask word 0x8000: source pixel 0 */
+        Prime();
+        regs->bltcon0 = (UWORD)((4 << 12) | USEA | USEC | USED | 0xca);
+        regs->bltcon1 = 0;
+        regs->fwmask = 0xffffu; regs->lwmask = 0x8000u;
+        regs->bltpta = src; regs->bltptc = dst; regs->bltptd = dst;
+        regs->bltptb = before;
+        regs->adata = 0; regs->bdata = 0xffffu;
+        regs->bltmda = regs->bltmdb = regs->bltmdc = regs->bltmdd = 0;
+        regs->bltsize = (USHORT)((1 << 6) | 1);
+        PortableBlitQueue();
+        ck(dst[0] == 0x08 && dst[1] == 0x00,
+           "DEF dab: lands at dx pixel (0x0800), not wordbase");
+    }
+
     /* Disabled-channel cases, shaped like src/ callers. Enable bits gate
      * fetching only: A off reads adata, B off reads bdata, C off reads the
      * destination word. (hash:49a7af25: disabled-as-0 zeroed every pen

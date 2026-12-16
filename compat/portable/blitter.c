@@ -263,6 +263,14 @@ static void BlitRun(void) {
     LONG mdd = gRegs.bltmdd;
     UWORD con1 = gRegs.bltcon1;
     UWORD bsh = (UWORD)((con1 >> 12) & 0x000fu);  /* the barrel shift */
+    /* MaskBlit DEF-branch alignment shift (option C, hash:826121c6):
+     * maskblit.c writes ash=shift<<12 into bltcon0 bits 12-15 in both
+     * branches, but the DEF branch (pen objects) zeroes bltcon1, so
+     * BSH never reaches the shifter there. No other caller writes
+     * those bits. Recovered here; applied to A and to fw/lw below
+     * (maskblit's masks are source-aligned: LeftMask(sx)/RightMask
+     * (srx)). USE branch (bsh!=0) keeps hardware shape untouched. */
+    UWORD ashift = bsh ? 0 : (UWORD)((con0 >> 12) & 0x000fu);
     UBYTE useA, useB, useC;
     WORD r, i;
 
@@ -337,12 +345,40 @@ static void BlitRun(void) {
             UWORD m = 0xffffu;
             if (i == 0) m &= fw;
             if (i == (WORD)words - 1) m &= lw;
+            /* Source-aligned masks shift with A (option C): lw as
+             * maskblit writes it (RightMask(srx)) keeps dest bit15
+             * (pixel96), masking out the aligned dab at bit11. */
+            if (ashift != 0) m = (UWORD)(m >> ashift);
             UWORD ai = 0, bi = 0, ci, di, v = 0;
             int k;
             if (m == 0) continue;
             di = (UWORD)((crow[i * 2] << 8) | crow[i * 2 + 1]);
             if (arow) {
                 ai = (UWORD)((arow[i * 2] << 8) | arow[i * 2 + 1]);
+                /* A alignment (hash:826121c6 option C): maskblit.c
+                 * fetches A (the cookie mask) source-aligned while
+                 * the destination sits `shift` pixels right in the
+                 * word frame. The USE branch aligns B via BSH but
+                 * leaves A unshifted; the DEF branch (pen objects,
+                 * planeUse=0) writes bltcon1=0 outright. maskblit.c
+                 * ORs ash=shift<<12 into bltcon0 in BOTH branches
+                 * (con0_use/con0_def), and no other caller writes
+                 * bits 12-15 of bltcon0, so recover the shift there
+                 * when BSH is 0 and apply the same right shift to A.
+                 * Without it the 1px pen dab lands at the dest word
+                 * base (pixel96) instead of dx (pixel100) and the
+                 * correct per-pixel restore leaves it behind. */
+                {
+                    /* DEF branch only (ashift==0 whenever bsh!=0):
+                     * the USE branch keeps hardware shape, A
+                     * unshifted, dab edge and all. */
+                    if (ashift != 0) {
+                        UWORD alo = (UWORD)((arow[i * 2 + 2] << 8) |
+                                            arow[i * 2 + 3]);
+                        ai = (UWORD)((ai >> ashift) |
+                                     (alo << (16 - ashift)));
+                    }
+                }
             } else {
                 /* USEA off: A input is the adata register. HLineBlt sets
                  * adata=0xffff with USEA off and cookie-cuts on it. */
