@@ -1,0 +1,68 @@
+# Keyboard Command Summary
+
+If a keystroke equivalent is available for a menu command, it will be listed to the right of the command in the menu.
+
+Note: All keyboard commands work only when the pointer is NOT in the Control Panel or Title Strip.
+
+## Special Keys
+
+F10 Turn the Control Panel on/off
+
+F9 Turn the Title Strip on/off
+
+F8 Turn the brush crosshairs on/off
+
+Alt-Open Amiga Right mouse button
+
+Alt-Closed Amiga Left mouse button
+
+Cursor keys Scroll in magnify. Recenter the picture after magnify.
+
+Shift Constrain. Hold down while using the Stretch command in the Brush menu to keep a brush's proportions intact while it is stretched. Hold down while using the rectangle tool to produce a square.
+
+Ctrl Hold down while using the line or hollow shape tools to leave traces as you draw.
+
+-------
+
+## Other Keystrokes
+
+[ and ] Select the next higher/lower color in the paint set as the current foreground color.
+
+- and = Make the selected pre-built brush larger/smaller.
+
+h halves its size.
+H doubles its size.
+
+
+## Control Panel Keystroke Equivalents
+
+. selects the one-pixel (i.e., smallest) brush.
+
+s Left button on dotted freehand drawing tool
+d Left button on continuous draw
+D Left button on continuous draw plus automatic selection of one-pixel brush
+v (For vector) left button on straight line tool
+q Left button on curve tool
+f Left button on fill icon
+a Left button on the airbrush icon
+r Left button on hollow rectangle tool
+R Left button on filled rectangle tool
+c Left button on hollow circle tool
+C Left button on filled circle tool
+e Left button on hollow elipse tool
+E Left button on filled elipse tool
+
+
+b Left button on brush selection tool
+B Right button on brush selection tool
+t Left button on text icon
+g Left button on grid icon
+/ Left button on symmetry icon
+m Left button on magnify
+n Recenter picture
+> Left button on zoom
+< Right button on zoom
+u Undo
+K Clear
+' Left button on foreground color indicator
+p Right button on foreground color indicator (i.e., bring up Palette).
